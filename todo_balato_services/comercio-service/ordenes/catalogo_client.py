@@ -18,6 +18,22 @@ class CatalogoNoDisponibleError(CatalogoError):
     """Catálogo no responde, excedió el timeout o devolvió error de servidor."""
 
 
+class StockInsuficienteError(CatalogoError):
+    """No hay stock suficiente para realizar la reserva."""
+
+
+class SolicitudInventarioInvalidaError(CatalogoError):
+    """Los datos enviados a inventario no son validos."""
+
+
+class PermisoInventarioDenegadoError(CatalogoError):
+    """Comercio no tiene permisos para operar el inventario."""
+
+
+class ReservaNoEncontradaError(CatalogoError):
+    """La reserva solicitada no existe."""
+
+
 def _resolver_stock_disponible(data):
     if "stock_disponible" in data and data["stock_disponible"] is not None:
         return int(data["stock_disponible"])
@@ -72,3 +88,67 @@ def obtener_producto(producto_id):
         "stock_fisico": data.get("stock_fisico", stock_disponible),
         "stock_reservado": data.get("stock_reservado", 0),
     }
+
+
+def _solicitar_inventario(metodo, ruta, datos=None):
+    base_url = settings.CATALOGO_API_URL.rstrip("/")
+    url = f"{base_url}/{ruta.lstrip('/')}"
+
+    token = settings.CATALOGO_SERVICE_TOKEN
+
+    if not token:
+        raise PermisoInventarioDenegadoError(
+            "No se ha configurado la credencial de Catalogo."
+        )
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+    }
+
+    try:
+        response = requests.request(
+            method=metodo,
+            url=url,
+            json=datos,
+            headers=headers,
+            timeout=5,
+            allow_redirects=False,
+        )
+
+    except requests.RequestException as exc:
+        raise CatalogoNoDisponibleError(
+            "No se pudo conectar con el inventario de Catalogo."
+        ) from exc
+
+    if response.status_code == 400:
+        raise SolicitudInventarioInvalidaError(
+            "Solicitud de inventario invalida."
+        )
+
+    if response.status_code in (401, 403):
+        raise PermisoInventarioDenegadoError(
+            "Acceso al inventario denegado."
+        )
+
+    if response.status_code >= 500:
+        raise CatalogoNoDisponibleError(
+            "El servicio de inventario no esta disponible."
+        )
+
+    if response.status_code == 404:
+        raise ReservaNoEncontradaError(
+            "El recurso de inventario solicitado no existe."
+        )
+
+    if response.status_code == 409:
+        raise CatalogoError(
+            "Conflicto en la operacion de inventario."
+        )
+
+    if not 200 <= response.status_code < 300:
+        raise RespuestaCatalogoInvalidaError(
+            f"Respuesta HTTP inesperada: {response.status_code}."
+        )
+
+    return response

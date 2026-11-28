@@ -20,6 +20,23 @@ class OrdenReserva:
     cliente_id: UUID
     lineas: tuple[LineaReserva, ...]
 
+def _datos_reserva(orden):
+    if isinstance(orden, OrdenReserva):
+        lineas = orden.lineas
+    else:
+        lineas = orden.lineas.all()
+
+    return {
+        "orden_id": str(orden.id),
+        "cliente_id": str(orden.cliente_id),
+        "lineas": [
+            {
+                "producto_id": str(linea.producto_id),
+                "cantidad": linea.cantidad,
+            }
+            for linea in lineas
+        ],
+    }
 
 def reservar(orden):
     """Reserva todas las líneas de una orden o de un checkout aún no persistido."""
