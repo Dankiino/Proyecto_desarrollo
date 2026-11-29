@@ -99,3 +99,36 @@ class Notificacion(models.Model):
     ultimo_error = models.TextField(null=True, blank=True)
     creado_en = models.DateTimeField(auto_now_add=True)
     actualizado_en = models.DateTimeField(auto_now=True)
+
+
+class EjecucionConciliacion(models.Model):
+    RESULTADO_CHOICES = [
+        ("VENCIDA_LIBERADA", "VENCIDA_LIBERADA"),
+        ("CONFIRMADA_TARDIA", "CONFIRMADA_TARDIA"),
+        ("RECHAZADA_CERRADA", "RECHAZADA_CERRADA"),
+        ("CANCELADA_CERRADA", "CANCELADA_CERRADA"),
+        ("REVISION_MANUAL", "REVISION_MANUAL"),
+        ("SIN_CAMBIOS", "SIN_CAMBIOS"),
+        ("ERROR", "ERROR"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    orden = models.ForeignKey(
+        Orden,
+        related_name="ejecuciones_conciliacion",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+    )
+    resultado = models.CharField(max_length=30, choices=RESULTADO_CHOICES)
+    requiere_revision_manual = models.BooleanField(default=False, db_index=True)
+    intentos = models.PositiveIntegerField(default=1)
+    ultimo_error = models.TextField(null=True, blank=True)
+    ejecutado_en = models.DateTimeField(auto_now_add=True)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-ejecutado_en"]
+
+    def __str__(self):
+        return f"Conciliacion {self.id} -> {self.resultado} (intentos={self.intentos})"
