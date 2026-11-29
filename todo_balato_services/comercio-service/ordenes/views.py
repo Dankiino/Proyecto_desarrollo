@@ -1,6 +1,8 @@
 import logging
 import uuid
 from decimal import Decimal
+from datetime import timedelta
+from django.utils import timezone
 from django.db import DatabaseError, IntegrityError, transaction
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -11,6 +13,9 @@ from .catalogo_client import (
     CatalogoNoDisponibleError,
     ProductoNoEncontradoError,
     RespuestaCatalogoInvalidaError,
+    StockInsuficienteError,
+    SolicitudInventarioInvalidaError,
+    PermisoInventarioDenegadoError,
     obtener_producto,
 )
 from .models import DetalleOrden, Orden
@@ -255,17 +260,86 @@ class CheckoutView(APIView):
             ),
         )
         try:
-            inventario.reservar(reserva)
-        except inventario.InventarioNoDisponible:
+            respuesta_reserva = inventario.reservar(reserva)
+
+        except inventario.InventarioNoDisponible as exc:
+            causa = exc.__cause__
+
+            codigo = "inventario_no_disponible"
+            mensaje = "No se pudo apartar el stock."
+            estado_http = status.HTTP_503_SERVICE_UNAVAILABLE
+
+            if isinstance(causa, StockInsuficienteError):
+                codigo = "stock_insuficiente"
+                mensaje = "No hay stock suficiente."
+                estado_http = status.HTTP_409_CONFLICT
+
+            elif isinstance(causa, ProductoNoEncontradoError):
+                codigo = "producto_no_disponible"
+                mensaje = "Uno de los productos ya no está disponible."
+                estado_http = status.HTTP_409_CONFLICT
+
+            elif isinstance(causa, SolicitudInventarioInvalidaError):
+                codigo = "solicitud_inventario_invalida"
+                mensaje = "La solicitud de inventario fue rechazada."
+                estado_http = status.HTTP_502_BAD_GATEWAY
+
+            elif isinstance(causa, PermisoInventarioDenegadoError):
+                codigo = "permiso_inventario_denegado"
+                mensaje = "No se pudo autorizar la operación de inventario."
+
+            elif isinstance(causa, RespuestaCatalogoInvalidaError):
+                codigo = "respuesta_catalogo_invalida"
+                mensaje = "Catálogo devolvió una respuesta inválida."
+                estado_http = status.HTTP_502_BAD_GATEWAY
+
             return Response(
                 {
                     "error": {
-                        "codigo": "inventario_no_disponible",
-                        "mensaje": "No se pudo apartar el stock; la orden no fue creada.",
+                        "codigo": codigo,
+                        "mensaje": mensaje + " La orden no fue creada.",
                     }
                 },
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                status=estado_http,
             )
+
+        precios_reservados = {}
+
+        for item in respuesta_reserva["items"]:
+            producto_id = item["producto_id"]
+            precio = item.get("precio_unitario")
+
+            if (
+                type(precio) is not int
+                or precio < 0
+                or item.get("moneda") != "CLP"
+            ):
+                self._liberar_reserva_no_persistida(reserva)
+
+                return Response(
+                    {"error": {
+                        "codigo": "respuesta_catalogo_invalida",
+                        "mensaje": "La reserva contiene precios inválidos.",
+                    }},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+
+            precios_reservados[producto_id] = precio
+
+        for linea in lineas:
+            if precios_reservados.get(
+                linea["producto_id"]
+            ) != linea["precio_unitario"]:
+
+                self._liberar_reserva_no_persistida(reserva)
+
+                return Response(
+                    {"error": {
+                        "codigo": "precio_cambiado",
+                        "mensaje": "El precio cambió. Actualice el carrito.",
+                    }},
+                    status=status.HTTP_409_CONFLICT,
+                )
 
         try:
             with transaction.atomic():
@@ -276,6 +350,7 @@ class CheckoutView(APIView):
                     moneda="CLP",
                     total=Decimal(total),
                     idempotency_key=idempotency_key,
+                    reserva_expira_en=timezone.now() + timedelta(minutes=15),
                 )
 
                 for linea in lineas:

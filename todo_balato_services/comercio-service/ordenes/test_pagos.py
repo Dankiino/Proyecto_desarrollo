@@ -131,7 +131,8 @@ class IniciarPagoTests(TestCase):
     def test_reserva_y_crea_transaccion_con_el_total_del_backend(self):
         r = self.iniciar()
         self.assertEqual((r.status_code, r.data["url"]), (200, "https://webpay.test/init"))
-        self.inventario.reservar.assert_called_once()
+        self.inventario.verificar_reserva.assert_called_once()
+        self.inventario.reservar.assert_not_called()
         self.assertEqual(self.webpay.crear.call_args.args[2], 10000)
 
     def test_doble_clic_no_crea_otro_intento(self):
@@ -144,7 +145,11 @@ class IniciarPagoTests(TestCase):
         self.assertEqual(self.iniciar(cliente_api(rol="ADMIN")).status_code, 403)
 
     def test_sin_reserva_no_se_crea_transaccion(self):
-        self.inventario.reservar.side_effect = Exception()
+        from .inventario import InventarioNoDisponible
+        self.inventario.InventarioNoDisponible = InventarioNoDisponible
+        self.inventario.verificar_reserva.side_effect = InventarioNoDisponible(
+            "Reserva no disponible"
+        )
         self.assertEqual(self.iniciar().status_code, 503)
         self.webpay.crear.assert_not_called()
         self.assertEqual(Pago.objects.count(), 0)
@@ -153,3 +158,35 @@ class IniciarPagoTests(TestCase):
         self.webpay.crear.side_effect = Exception()
         self.assertEqual(self.iniciar().status_code, 503)
         self.assertEqual(Pago.objects.count(), 0)
+
+    def test_reserva_vencida_impide_iniciar_pago(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        self.orden.reserva_expira_en = (
+            timezone.now() - timedelta(minutes=1)
+        )
+        self.orden.save()
+
+        respuesta = self.iniciar()
+
+        self.assertEqual(respuesta.status_code, 409)
+        self.inventario.verificar_reserva.assert_not_called()
+        self.webpay.crear.assert_not_called()
+        self.assertEqual(Pago.objects.count(), 0)
+
+    def test_reserva_vigente_permite_iniciar_pago(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        self.orden.reserva_expira_en = (
+            timezone.now() + timedelta(minutes=10)
+        )
+        self.orden.save()
+
+        respuesta = self.iniciar()
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.inventario.verificar_reserva.assert_called_once()
+        self.webpay.crear.assert_called_once()
+        self.assertEqual(Pago.objects.count(), 1)

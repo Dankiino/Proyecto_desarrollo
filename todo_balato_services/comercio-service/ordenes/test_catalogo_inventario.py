@@ -22,7 +22,7 @@ from .inventario import (
 
 @override_settings(
     CATALOGO_API_URL="http://catalogo-prueba/api",
-    CATALOGO_SERVICE_TOKEN="token-de-prueba",
+    CATALOGO_SERVICIO_TOKEN="token-de-prueba",
 )
 class CatalogoInventarioTests(SimpleTestCase):
 
@@ -43,7 +43,7 @@ class CatalogoInventarioTests(SimpleTestCase):
             url="http://catalogo-prueba/api/inventario/prueba",
             json={"orden_id": "orden-123"},
             headers={
-                "Authorization": "Bearer token-de-prueba",
+                "X-Service-Token": "token-de-prueba",
                 "Accept": "application/json",
             },
             timeout=5,
@@ -80,7 +80,7 @@ class CatalogoInventarioTests(SimpleTestCase):
         with self.assertRaises(CatalogoNoDisponibleError):
             _solicitar_inventario("POST", "inventario/prueba")
 
-    @override_settings(CATALOGO_SERVICE_TOKEN="")
+    @override_settings(CATALOGO_SERVICIO_TOKEN="")
     @patch("ordenes.catalogo_client.requests.request")
     def test_credencial_no_configurada(self, mock_request):
         with self.assertRaises(PermisoInventarioDenegadoError):
@@ -100,8 +100,7 @@ class DatosReservaTests(SimpleTestCase):
 
         self.esperado = {
             "orden_id": str(self.orden_id),
-            "cliente_id": str(self.cliente_id),
-            "lineas": [
+            "items": [
                 {"producto_id": "prod_0001", "cantidad": 2},
                 {"producto_id": "prod_0002", "cantidad": 5},
             ],
@@ -136,7 +135,7 @@ class DatosReservaTests(SimpleTestCase):
 
 @override_settings(
     CATALOGO_API_URL="http://catalogo-prueba/api",
-    CATALOGO_SERVICE_TOKEN="token-de-prueba",
+    CATALOGO_SERVICIO_TOKEN="token-de-prueba",
 )
 class ErroresInventarioTests(SimpleTestCase):
 
@@ -162,3 +161,279 @@ class ErroresInventarioTests(SimpleTestCase):
 
                 with self.assertRaises(RespuestaCatalogoInvalidaError):
                     _solicitar_inventario("POST", "inventario/prueba")
+
+@override_settings(
+    CATALOGO_API_URL="http://catalogo-prueba/api",
+    CATALOGO_SERVICIO_TOKEN="token-de-prueba",
+)
+class OperacionesInventarioTests(SimpleTestCase):
+
+    def setUp(self):
+        self.orden = OrdenReserva(
+            id=uuid4(),
+            cliente_id=uuid4(),
+            lineas=(
+                LineaReserva("prod_0001", 2),
+                LineaReserva("prod_0002", 5),
+            ),
+        )
+
+    @patch("ordenes.catalogo_client.requests.request")
+    def test_reservar_stock(self, mock_request):
+        from .inventario import reservar
+
+        datos = _datos_reserva(self.orden)
+
+        mock_request.return_value.status_code = 201
+        mock_request.return_value.json.return_value = {
+            **datos,
+            "estado": "RESERVADA",
+        }
+
+        respuesta = reservar(self.orden)
+
+        self.assertEqual(respuesta["estado"], "RESERVADA")
+        self.assertEqual(
+            mock_request.call_args.kwargs["json"], datos
+        )
+        self.assertEqual(
+            mock_request.call_args.kwargs["url"],
+            "http://catalogo-prueba/api/interno/reservas/",
+        )
+        self.assertEqual(
+            mock_request.call_args.kwargs["method"], "POST"
+        )
+
+    @patch("ordenes.catalogo_client.requests.request")
+    def test_confirmar_stock(self, mock_request):
+        from .inventario import consolidar
+
+        mock_request.return_value.status_code = 200
+        mock_request.return_value.json.return_value = {
+            "orden_id": str(self.orden.id),
+            "estado": "CONFIRMADA",
+        }
+
+        respuesta = consolidar(self.orden)
+
+        self.assertEqual(respuesta["estado"], "CONFIRMADA")
+        self.assertEqual(
+            mock_request.call_args.kwargs["url"],
+            f"http://catalogo-prueba/api/interno/reservas/"
+            f"{self.orden.id}/confirmar/",
+        )
+        self.assertEqual(
+            mock_request.call_args.kwargs["method"], "POST"
+        )
+
+    @patch("ordenes.catalogo_client.requests.request")
+    def test_liberar_stock(self, mock_request):
+        from .inventario import liberar
+
+        mock_request.return_value.status_code = 200
+        mock_request.return_value.json.return_value = {
+            "orden_id": str(self.orden.id),
+            "estado": "LIBERADA",
+        }
+
+        respuesta = liberar(self.orden)
+
+        self.assertEqual(respuesta["estado"], "LIBERADA")
+        self.assertEqual(
+            mock_request.call_args.kwargs["url"],
+            f"http://catalogo-prueba/api/interno/reservas/"
+            f"{self.orden.id}/liberar/",
+        )
+        self.assertEqual(
+            mock_request.call_args.kwargs["method"], "POST"
+        )
+    @patch("ordenes.catalogo_client.requests.request")
+    def test_stock_insuficiente(self, mock_request):
+        from .inventario import reservar, InventarioNoDisponible
+        from .catalogo_client import StockInsuficienteError
+
+        mock_request.return_value.status_code = 409
+        mock_request.return_value.json.return_value = {
+            "error": {
+                "codigo": "stock_insuficiente",
+                "mensaje": "No hay stock suficiente.",
+            }
+        }
+
+        with self.assertRaises(InventarioNoDisponible) as error:
+            reservar(self.orden)
+
+        self.assertIsInstance(
+            error.exception.__cause__,
+            StockInsuficienteError,
+        )
+
+    @patch("ordenes.catalogo_client.requests.request")
+    def test_reserva_incompleta(self, mock_request):
+        from .inventario import reservar, InventarioNoDisponible
+
+        mock_request.return_value.status_code = 201
+        mock_request.return_value.json.return_value = {
+            "orden_id": str(self.orden.id),
+            "estado": "RESERVADA",
+            "items": [
+                {"producto_id": "prod_0001", "cantidad": 2},
+            ],
+        }
+
+        with self.assertRaises(InventarioNoDisponible):
+            reservar(self.orden)
+
+    @patch("ordenes.catalogo_client.requests.request")
+    def test_estado_reserva_incorrecto(self, mock_request):
+        from .inventario import reservar, InventarioNoDisponible
+
+        mock_request.return_value.status_code = 200
+        mock_request.return_value.json.return_value = {
+            **_datos_reserva(self.orden),
+            "estado": "LIBERADA",
+        }
+
+        with self.assertRaises(InventarioNoDisponible):
+            reservar(self.orden)
+
+    @patch("ordenes.catalogo_client.requests.request")
+    def test_orden_incorrecta(self, mock_request):
+        from .inventario import reservar, InventarioNoDisponible
+
+        mock_request.return_value.status_code = 201
+        mock_request.return_value.json.return_value = {
+            **_datos_reserva(self.orden),
+            "orden_id": str(uuid4()),
+            "estado": "RESERVADA",
+        }
+
+        with self.assertRaises(InventarioNoDisponible):
+            reservar(self.orden)
+
+    @patch("ordenes.catalogo_client.requests.request")
+    def test_consultar_productos(self, mock_request):
+        from .catalogo_client import consultar_productos
+
+        items = _datos_reserva(self.orden)["items"]
+
+        resultados = [
+            {
+                "producto_id": "prod_0001",
+                "nombre": "Producto de prueba",
+                "precio": 15000,
+                "moneda": "CLP",
+                "stock_fisico": 10,
+                "stock_reservado": 2,
+                "stock_disponible": 8,
+                "cantidad_solicitada": 2,
+                "stock_suficiente": True,
+            },
+            {
+                "producto_id": "prod_0002",
+                "nombre": "Producto de prueba 2",
+                "precio": 10000,
+                "moneda": "CLP",
+                "stock_fisico": 10,
+                "stock_reservado": 1,
+                "stock_disponible": 9,
+                "cantidad_solicitada": 5,
+                "stock_suficiente": True,
+            },
+        ]
+
+        mock_request.return_value.status_code = 200
+        mock_request.return_value.json.return_value = {
+            "results": resultados,
+        }
+
+        respuesta = consultar_productos(items)
+
+        self.assertEqual(respuesta, resultados)
+        self.assertEqual(
+            mock_request.call_args.kwargs["url"],
+            "http://catalogo-prueba/api/interno/productos/consulta/",
+        )
+        self.assertEqual(
+            mock_request.call_args.kwargs["method"], "POST"
+        )
+        self.assertEqual(
+            mock_request.call_args.kwargs["json"],
+            {"items": items},
+        )
+
+    @patch("ordenes.catalogo_client.requests.request")
+    def test_consultar_reserva(self, mock_request):
+        from .catalogo_client import consultar_reserva
+
+        datos = {
+            **_datos_reserva(self.orden),
+            "estado": "RESERVADA",
+        }
+
+        mock_request.return_value.status_code = 200
+        mock_request.return_value.json.return_value = datos
+
+        respuesta = consultar_reserva(self.orden.id)
+
+        self.assertEqual(respuesta, datos)
+        self.assertEqual(
+            mock_request.call_args.kwargs["url"],
+            f"http://catalogo-prueba/api/interno/reservas/"
+            f"{self.orden.id}/",
+        )
+        self.assertEqual(
+            mock_request.call_args.kwargs["method"], "GET"
+        )
+
+    @patch("ordenes.inventario.catalogo_client.consultar_reserva")
+    def test_verificar_reserva_activa(self, consultar):
+        from .inventario import verificar_reserva
+
+        consultar.return_value = {
+            "orden_id": str(self.orden.id),
+            "estado": "RESERVADA",
+            "items": [
+                {"producto_id": "prod_0001", "cantidad": 2},
+                {"producto_id": "prod_0002", "cantidad": 5},
+            ],
+        }
+
+        respuesta = verificar_reserva(self.orden)
+
+        self.assertEqual(respuesta["estado"], "RESERVADA")
+        consultar.assert_called_once_with(self.orden.id)
+
+    @patch("ordenes.inventario.catalogo_client.consultar_reserva")
+    def test_verificar_reserva_liberada(self, consultar):
+        from .inventario import (
+            verificar_reserva,
+            InventarioNoDisponible,
+        )
+
+        consultar.return_value = {
+            "orden_id": str(self.orden.id),
+            "estado": "LIBERADA",
+        }
+
+        with self.assertRaises(InventarioNoDisponible):
+            verificar_reserva(self.orden)
+
+    @patch("ordenes.inventario.catalogo_client.consultar_reserva")
+    def test_verificar_reserva_cantidad_incorrecta(self, consultar):
+        from .inventario import (
+            verificar_reserva,
+            InventarioNoDisponible,
+        )
+
+        consultar.return_value = {
+            "orden_id": str(self.orden.id),
+            "estado": "RESERVADA",
+            "items": [
+                {"producto_id": "prod_0001", "cantidad": 1},
+                {"producto_id": "prod_0002", "cantidad": 5},
+            ],
+        }
+
+        with self.assertRaises(InventarioNoDisponible):
+            verificar_reserva(self.orden)

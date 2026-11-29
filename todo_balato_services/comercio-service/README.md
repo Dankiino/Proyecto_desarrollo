@@ -9,10 +9,10 @@ Completa `.env` a partir de `.env.example` con los valores correspondientes:
 - `COMERCIO_DATABASE_URL`: cadena de conexión de base de datos para Comercio (por ejemplo, PostgreSQL en `comercio_db` o `sqlite:///comercio_db.sqlite3` en desarrollo local).
 - `CATALOGO_API_URL`: URL base de la API de `catalogo-service`.
   - Ejemplo: `CATALOGO_API_URL=http://localhost:8002/api`
+- `CATALOGO_SERVICIO_TOKEN`: credencial de servicio que debe coincidir exactamente con la configurada en `catalogo-service`. Se envía mediante la cabecera HTTP `X-Service-Token`.
 - `JWT_SIGNING_KEY`: debe ser exactamente la misma clave configurada en Gestión.
 
 No incluyas configuraciones ni credenciales de conexión directa a MongoDB en Comercio, no uses valores de ejemplo como credenciales reales y no compartas el archivo `.env`.
-
 ## Configuración local
 
 Ubicado en `comercio-service`:
@@ -48,7 +48,8 @@ El cambio de política termina al cerrar esa terminal. En CMD, usa
 Completa `.env` con los valores privados del equipo:
 
 - `COMERCIO_DATABASE_URL`: conexión PostgreSQL de Comercio.
-- `CATALOGO_MONGO_URI`: conexión a MongoDB Atlas.
+- `CATALOGO_API_URL`: URL base de la API de Catálogo (local: `http://127.0.0.1:8002/api`).
+- `CATALOGO_SERVICIO_TOKEN`: credencial privada compartida con Catálogo para autorizar las operaciones internas de inventario.
 - `JWT_SIGNING_KEY`: debe ser exactamente la misma clave configurada en Gestión.
 - `GESTION_URL`: URL base de Gestión (local: `http://127.0.0.1:8000`).
 - `WEBPAY_COMMERCE_CODE`, `WEBPAY_API_KEY`: credenciales de sandbox de Webpay Plus (se piden al equipo por canal seguro).
@@ -81,6 +82,39 @@ Para desarrollo local, CORS permite los orígenes de Vite `http://localhost:5173
   - `stock_disponible`
 - **Manejo explícito de errores:** ante `404` (producto no encontrado), respuestas JSON/campos inválidos o caída/timeout de `catalogo-service`, se lanzan excepciones explícitas (`ProductoNoEncontradoError`, `RespuestaCatalogoInvalidaError`, `CatalogoNoDisponibleError`) sin convertirlos en productos vacíos ni en falsos éxitos; en `POST /api/carrito/calcular`, los ítems inexistentes se reportan con `problema: "no_existe"` (`puede_pagar: false`) y la falta de disponibilidad de Catálogo responde `503 Service Unavailable`.
 
+
+### Operaciones internas de inventario (DEA-46)
+
+Comercio se comunica con Catálogo exclusivamente mediante HTTP, utilizando `ordenes/catalogo_client.py` y el adaptador `ordenes/inventario.py`.
+
+Todas las operaciones internas requieren la cabecera `X-Service-Token`, cuyo valor se obtiene de la variable de entorno `CATALOGO_SERVICIO_TOKEN`.
+
+| Método | Ruta relativa a CATALOGO_API_URL | Operación |
+|---|---|---|
+| POST | `/interno/productos/consulta/` | Consultar precios y disponibilidad |
+| POST | `/interno/reservas/` | Reservar todas las líneas de una orden |
+| GET | `/interno/reservas/<orden_id>/` | Consultar una reserva |
+| POST | `/interno/reservas/<orden_id>/confirmar/` | Descontar stock físico y reservado |
+| POST | `/interno/reservas/<orden_id>/liberar/` | Liberar stock reservado |
+
+La creación de una reserva envía el identificador único de la orden y todas sus líneas, incluyendo `producto_id` y `cantidad`.
+
+El cliente HTTP utiliza un timeout de 5 segundos y distingue los siguientes errores:
+
+- `StockInsuficienteError`: stock insuficiente.
+- `SolicitudInventarioInvalidaError`: solicitud inválida.
+- `PermisoInventarioDenegadoError`: credencial ausente o incorrecta.
+- `ProductoNoEncontradoError`: producto inexistente o no disponible.
+- `ReservaNoEncontradaError`: reserva inexistente.
+- `CatalogoNoDisponibleError`: servicio no disponible o fallo de conexión.
+- `RespuestaCatalogoInvalidaError`: respuesta inesperada o inválida.
+- `CatalogoError`: otros conflictos de inventario.
+
+Los estados de reserva utilizados son `RESERVADA`, `CONFIRMADA` y `LIBERADA`.
+
+Se verificó la idempotencia secuencial de las operaciones de creación, confirmación y liberación. La seguridad bajo operaciones concurrentes queda pendiente de validación en Catálogo (DEA-42).
+
+
 ### Verificación sin acceso directo a MongoDB
 
 1. Confirma que `comercio-service` no tenga `pymongo` en `requirements.txt` ni conexiones/credenciales de MongoDB en `settings.py`, `.env`, `.env.example` o `importar_mock.py`.
@@ -110,11 +144,18 @@ se responde `409 precio_cambiado` con los precios y total vigentes. La misma
 clave y el mismo pedido devuelven la orden original; reutilizarla con otro
 pedido devuelve `409 conflicto`.
 
-Antes de persistir la orden, checkout llama a `ordenes/inventario.py` para
-reservar las líneas. Si la reserva falla, devuelve `503 inventario_no_disponible`
-y no crea la orden. Mientras DEA-46 no implemente
-Catálogo/inventario, ese adaptador falla de forma segura; los tests simulan
-éxito y fallo de la reserva.
+Antes de persistir la orden, checkout llama a `ordenes/inventario.py`
+para reservar todas las líneas mediante la API interna de Catálogo.
+
+- Si la reserva falla, no se crea la orden.
+- Si no existe stock suficiente, responde `409 stock_insuficiente`.
+- Si Catálogo no está disponible, responde `503 inventario_no_disponible`.
+- Si el precio cambia durante la reserva, se intenta liberar el stock y se responde `409 precio_cambiado`.
+- Si la reserva contiene precios inválidos, se intenta liberar el stock y se responde `502 respuesta_catalogo_invalida`.
+- Si la reserva es exitosa, la orden se crea en estado `PENDIENTE_PAGO`, con un vencimiento de reserva de 15 minutos registrado en Comercio.
+
+El vencimiento se gestiona desde Comercio mediante el proceso de conciliación.
+Catálogo no libera automáticamente las reservas por tiempo transcurrido.
 
 ## Pago con Webpay Plus (ambiente de prueba)
 
@@ -124,7 +165,7 @@ números de tarjeta: el cliente los ingresa en el formulario de Webpay.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| POST | `/api/pagos/iniciar` | Cliente dueño de la orden. Aparta el stock y crea la transacción; devuelve `url` y `token_ws` para redirigir a Webpay |
+| POST | `/api/pagos/iniciar` | Cliente dueño de la orden. Verifica la reserva existente al iniciar una nueva transacción; devuelve `url` y `token_ws` para redirigir a Webpay |
 | GET/POST | `/api/pagos/webpay/retorno` | Webpay devuelve aquí al cliente. Comercio verifica con Webpay y redirige a `FRONTEND_RESULT_URL?orden=<id>` (sin token) |
 | POST | `/api/pagos/<orden_id>/reverificar` | Cliente dueño. Vuelve a revisar un pago sin resultado o con confirmación pendiente |
 
@@ -139,14 +180,24 @@ Flujo y reglas (módulo `ordenes/pagos.py`):
 - `buy_order` es `"O"` + 25 caracteres del id de la orden (Webpay admite máximo 26). El token se guarda en `Pago.token_ws`
   y no se escribe en logs ni en respuestas públicas.
 - Webpay Plus no devuelve moneda: solo se crean transacciones de órdenes en CLP.
-- Pendiente (DEA-46): `ordenes/inventario.py` tiene `reservar`, `consolidar` y `liberar` como stubs que fallan de forma
-  segura. Hasta entonces checkout y el inicio de pago responden 503 sin simular
-  una reserva en producción y no se puede completar una compra real.
+- DEA-46: `ordenes/inventario.py` implementa las operaciones de reserva,
+  verificación, consolidación y liberación mediante la API HTTP de Catálogo.
+- El inicio de pago rechaza las reservas vencidas con `409 reserva_vencida`.
+- Antes de crear una nueva transacción Webpay, se verifica que la reserva
+  esté activa y coincida con las líneas de la orden. Si la verificación falla,
+  responde `503 reserva_no_disponible`.
+- Queda pendiente una prueba integral de compra con Webpay y Catálogo conectados,
+  además de la validación de concurrencia en Catálogo.
 
 ### Pruebas
 
-```cmd
+Para ejecutar las pruebas en PowerShell utilizando una base de datos
+SQLite temporal, sin afectar PostgreSQL compartido:
+
+```powershell
+$env:COMERCIO_DATABASE_URL = "sqlite:///:memory:"
 python manage.py test ordenes
+Remove-Item Env:COMERCIO_DATABASE_URL
 ```
 
 `ordenes/test_pagos.py` simula Webpay y el inventario: aprobación, rechazo, cancelación, respuesta alterada (monto y
@@ -154,6 +205,39 @@ orden), retorno repetido, Webpay sin respuesta con nueva revisión, doble clic, 
 `ordenes/tests.py` cubre entradas inválidas y duplicadas, permisos, reintentos y
 conflictos de idempotencia, precio actualizado, snapshot de líneas, falta de
 stock, Catálogo no disponible y reserva simulada antes de persistir la orden.
+
+
+### Resultados de pruebas DEA-46 (29-11-2026)
+
+| Módulo | Pruebas aprobadas |
+|---|---:|
+| Cliente HTTP e inventario | 23/23 |
+| Checkout | 16/16 |
+| Pagos | 17/17 |
+| Conciliación | 5/5 |
+| Total | 61/61 |
+
+Las pruebas automatizadas se ejecutaron con SQLite en memoria.
+
+También se realizaron pruebas de integración HTTP contra Catálogo,
+utilizando una base de datos temporal y aislada en MongoDB Atlas:
+
+- Consulta de productos y disponibilidad.
+- Creación y consulta de reservas.
+- Confirmación y liberación de stock.
+- Idempotencia secuencial de creación, confirmación y liberación.
+- Rechazo por stock insuficiente.
+- Rechazo de cantidades inválidas.
+- Rechazo de credenciales incorrectas.
+- Consulta de reservas inexistentes.
+- Manejo de servicio no disponible.
+
+Se verificó que Comercio puede funcionar en un entorno virtual
+sin PyMongo ni credenciales de MongoDB.
+
+Las pruebas no incluyeron una compra integral con Webpay conectado
+al inventario real ni operaciones concurrentes sobre una misma reserva.
+
 
 ### Pruebas manuales en sandbox (22-11-2026)
 
