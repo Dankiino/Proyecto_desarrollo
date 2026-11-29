@@ -171,4 +171,28 @@ reemplazados temporalmente por `return`.
 
 El caso "Webpay sin respuesta" se cubre además con pruebas automáticas (`test_pagos.py`).
 
+## Conciliación y recuperación de órdenes (DEA-49)
 
+### Cuándo se ejecuta
+- De forma periódica/programada (por ejemplo, cada 5–15 minutos mediante cron o tarea programada) o de forma manual/operativa cuando existan órdenes con `reserva_expira_en` vencido, pagos pendientes o incidentes de disponibilidad de Webpay o Catálogo.
+- Antes de liberar stock por vencimiento, el proceso consulta el estado en Webpay (`ordenes/conciliacion.py`): si el pago fue aprobado tarde, intenta consolidar el stock; si no hubo pago aprobado, marca la orden como `VENCIDA` y libera el stock reservado.
+- Si el pago fue aprobado pero Catálogo no puede descontar/consolidar el stock, deja la orden en `REVISION_REQUERIDA` (sin marcarla como compra completada) y registra `requiere_revision_manual=True` en `EjecucionConciliacion`.
+
+### Cómo repetir la ejecución de forma segura
+El comando de gestión `conciliar_ordenes` es idempotente (puede repetirse cuantas veces sea necesario sin cobrar dos veces ni modificar el stock más de una vez) y registra fecha, resultado, número de intentos y error saneado (sin tokens, contraseñas ni credenciales):
+
+```bash
+python manage.py conciliar_ordenes
+```
+
+Opcionalmente, para procesar un lote limitado:
+
+```bash
+python manage.py conciliar_ordenes --limite 50
+```
+
+Para ejecutar las pruebas de conciliación:
+
+```bash
+python manage.py test ordenes.test_conciliacion
+```
