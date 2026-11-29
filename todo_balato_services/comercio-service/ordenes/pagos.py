@@ -27,8 +27,6 @@ def iniciar_pago(orden_id, cliente_id):
             raise PagoError(404, "no_encontrado", "La orden no existe.")
         if orden.estado != "PENDIENTE_PAGO" or orden.moneda != "CLP":
             raise PagoError(409, "conflicto", "La orden no se puede pagar.")
-<<<<<<< ours
-=======
         if (
             orden.reserva_expira_en
             and orden.reserva_expira_en <= timezone.now()
@@ -39,7 +37,6 @@ def iniciar_pago(orden_id, cliente_id):
                 "La reserva de stock ha vencido.",
             )
 
->>>>>>> theirs
 
         pago = Pago.objects.filter(orden=orden).first()
         if pago:  # doble clic o reintento: mismo intento de pago
