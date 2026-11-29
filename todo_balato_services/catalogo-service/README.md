@@ -56,6 +56,8 @@ Si PowerShell bloquea la activación, usa CMD o `Set-ExecutionPolicy -Scope Proc
 |---|---|
 | `CATALOGO_MONGO_URI` | URI privada de MongoDB Atlas (exclusiva de `catalogo-service`) |
 | `CATALOGO_DB_NAME` | Base de datos (`catalogo_db`) |
+| `CATALOGO_SERVICIO_TOKEN` | Credencial privada para operaciones internas de inventario. Debe coincidir con la configurada en Comercio |
+| `CATALOGO_RESERVAS_COLLECTION` | Colección de reservas de inventario (por defecto `reservas`) |
 | `DJANGO_SECRET_KEY` | Clave secreta de Django (obligatoria) |
 | `DJANGO_DEBUG` | `True` solo en local |
 | `DJANGO_ALLOWED_HOSTS` | Hosts permitidos, separados por coma |
@@ -451,4 +453,45 @@ Se incorporaron endpoints internos autenticados por servicio para que otros serv
 - `POST /api/interno/reservas/` — Crea una reserva atómica tipo «todo o nada» asociada a `orden_id` (`RESERVADA`), con idempotencia por `orden_id` y control de concurrencia en MongoDB.
 - `GET /api/interno/reservas/<str:orden_id>/` — Consulta el estado actual de la reserva (`RESERVADA`, `CONFIRMADA` o `LIBERADA`) y sus líneas.
 - `POST /api/interno/reservas/<str:orden_id>/confirmar/` — Transición `RESERVADA` -> `CONFIRMADA` descontando `stock_fisico` y `stock_reservado` de forma idempotente y evitando doble descuento.
-- `POST /api/interno/reservas/<str:orden_id>/liberar/` — Transición `RESERVADA` -> `LIBERADA` devolviendo unidades a `stock_reservado` de forma idempotente y sin descontar `stock_fisico`.
+- `POST /api/interno/reservas/<str:orden_id>/liberar/` — Transición `RESERVADA` -> `LIBERADA`, disminuyendo `stock_reservado` sin modificar `stock_fisico` y aumentando así el stock disponible.
+
+## Integración con Comercio (DEA-46)
+
+Comercio consume las cinco operaciones internas de inventario mediante
+HTTP, sin conexiones directas ni credenciales de MongoDB.
+
+### Configuración entre servicios
+
+- Configurar `CATALOGO_API_URL=http://localhost:8002/api` en Comercio.
+- Configurar el mismo `CATALOGO_SERVICIO_TOKEN` en ambos servicios.
+- Mantener las credenciales exclusivamente en los archivos `.env`.
+- Enviar la credencial mediante la cabecera `X-Service-Token`.
+
+### Flujo de integración
+
+1. Comercio reserva todas las líneas antes de persistir la orden.
+2. Antes de iniciar una nueva transacción Webpay, verifica la reserva.
+3. Si el pago es aprobado, solicita la confirmación del inventario.
+4. Ante rechazo, cancelación o vencimiento, solicita la liberación
+   según el flujo de pagos y conciliación.
+
+El vencimiento de 15 minutos se administra desde Comercio.
+
+### Evidencia de integración (29-11-2026)
+
+- Cinco operaciones internas verificadas mediante HTTP real.
+- Pruebas realizadas sobre una base aislada en MongoDB Atlas.
+- Idempotencia secuencial de creación, confirmación y liberación verificada.
+- Manejo de errores de stock, validación, permisos y disponibilidad.
+- 61 pruebas automatizadas aprobadas en Comercio.
+
+### Validaciones pendientes
+
+- Compra integral con Webpay y Catálogo conectados.
+- Validación de atomicidad ante fallos durante reservas de múltiples productos.
+- Validación de operaciones concurrentes sobre una misma reserva.
+- Revisión del riesgo de doble descuento ante confirmaciones concurrentes.
+- Recuperación ante fallos de liberación de stock durante la conciliación.
+
+La idempotencia secuencial verificada no garantiza seguridad
+ante operaciones concurrentes.
