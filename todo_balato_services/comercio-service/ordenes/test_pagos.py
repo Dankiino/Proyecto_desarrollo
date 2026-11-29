@@ -153,3 +153,45 @@ class IniciarPagoTests(TestCase):
         self.webpay.crear.side_effect = Exception()
         self.assertEqual(self.iniciar().status_code, 503)
         self.assertEqual(Pago.objects.count(), 0)
+<<<<<<< ours
+=======
+
+    def test_reserva_vencida_impide_iniciar_pago(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        self.orden.reserva_expira_en = (
+            timezone.now() - timedelta(minutes=1)
+        )
+        self.orden.save()
+
+        respuesta = self.iniciar()
+
+        self.assertEqual(respuesta.status_code, 409)
+        self.inventario.verificar_reserva.assert_not_called()
+        self.webpay.crear.assert_not_called()
+        self.assertEqual(Pago.objects.count(), 0)
+
+    def test_reserva_vigente_permite_iniciar_pago(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        self.orden.reserva_expira_en = (
+            timezone.now() + timedelta(minutes=10)
+        )
+        self.orden.save()
+
+        respuesta = self.iniciar()
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.inventario.verificar_reserva.assert_called_once()
+        self.webpay.crear.assert_called_once()
+        self.assertEqual(Pago.objects.count(), 1)
+
+    def test_orden_que_no_esta_pendiente_de_pago_no_inicia_pago(self):
+        for estado in ("CONFIRMADA", "CANCELADA", "VENCIDA", "REVISION_REQUERIDA"):
+            with self.subTest(estado):
+                Orden.objects.filter(id=self.orden.id).update(estado=estado)
+                self.assertEqual(self.iniciar().status_code, 409)
+        self.webpay.crear.assert_not_called()
+>>>>>>> theirs
