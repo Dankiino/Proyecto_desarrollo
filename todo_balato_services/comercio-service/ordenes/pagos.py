@@ -25,17 +25,29 @@ def iniciar_pago(orden_id, cliente_id):
         orden = Orden.objects.select_for_update().filter(id=orden_id, cliente_id=cliente_id).first()
         if not orden:
             raise PagoError(404, "no_encontrado", "La orden no existe.")
-        if orden.estado != "PENDIENTE_PAGO" or orden.moneda != "CLP":
-            raise PagoError(409, "conflicto", "La orden no se puede pagar.")
+        if (
+            orden.reserva_expira_en
+            and orden.reserva_expira_en <= timezone.now()
+        ):
+            raise PagoError(
+                409,
+                "reserva_vencida",
+                "La reserva de stock ha vencido.",
+            )
+
 
         pago = Pago.objects.filter(orden=orden).first()
         if pago:  # doble clic o reintento: mismo intento de pago
             return pago.url_pago, pago.token_ws
 
         try:
-            inventario.reservar(orden)
-        except Exception:
-            raise PagoError(503, "servicio_no_disponible", "No se pudo reservar el stock.")
+            inventario.verificar_reserva(orden)
+        except inventario.InventarioNoDisponible:
+            raise PagoError(
+                503,
+                "reserva_no_disponible",
+                "No se pudo verificar la reserva de stock.",
+            )
         try:
             r = webpay.crear("O" + orden.id.hex[:25], str(orden.id), int(orden.total))
         except Exception as e:
