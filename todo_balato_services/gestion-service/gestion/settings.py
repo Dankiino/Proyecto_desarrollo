@@ -17,18 +17,22 @@ from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
+def _lista_env(nombre, defecto=""):
+    valor = os.getenv(nombre, defecto)
+    return [item.strip() for item in valor.split(",") if item.strip()]
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-xz)=%lq*fr$p0b$%1klkfzd+8kqvlb3hiulp@(!0!g0#ktplmb'
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Configuración segura por variables de entorno (nunca hardcodear secretos).
+SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
+DEBUG = os.getenv("DJANGO_DEBUG", "False") == "True"
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = _lista_env("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost")
+_render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+if _render_host and _render_host not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(_render_host)
 
 
 # Application definition
@@ -84,17 +88,11 @@ WSGI_APPLICATION = 'gestion.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-import os
-import dj_database_url
-from dotenv import load_dotenv
-
-load_dotenv()
-
 DATABASES = {
     "default": dj_database_url.parse(
         os.environ["GESTION_DATABASE_URL"],
         conn_max_age=600,
-        ssl_require=True,
+        ssl_require=not os.environ["GESTION_DATABASE_URL"].startswith("sqlite"),
     )
 }
 
@@ -180,18 +178,18 @@ REST_FRAMEWORK = {
 # Permite recibir CSV de hasta 5 MB más los encabezados multipart.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
 
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:5174",
-    "http://127.0.0.1:5174",
-]
+CORS_ALLOWED_ORIGINS = _lista_env(
+    "CORS_ALLOWED_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174" if DEBUG else "",
+)
+CSRF_TRUSTED_ORIGINS = _lista_env(
+    "CSRF_TRUSTED_ORIGINS",
+    ",".join(o for o in CORS_ALLOWED_ORIGINS if o.startswith("https://")),
+)
 
 from corsheaders.defaults import default_headers
 
 CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key")
-
-from datetime import timedelta
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(hours=2),
@@ -200,4 +198,20 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": True,
     "USER_ID_FIELD": "id",
     "SIGNING_KEY": os.environ["JWT_SIGNING_KEY"],
+}
+
+# Endurecimiento HTTPS en producción (detrás de proxy TLS como Render)
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+if not DEBUG:
+    SECURE_SSL_REDIRECT = os.getenv("DJANGO_SECURE_SSL_REDIRECT", "False") == "True"
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": os.getenv("DJANGO_LOG_LEVEL", "INFO")},
 }

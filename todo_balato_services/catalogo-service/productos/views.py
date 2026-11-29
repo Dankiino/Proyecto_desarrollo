@@ -651,6 +651,17 @@ class AdminAjustesInventarioView(APIView):
         )
 
 
+class InternoHealthView(APIView):
+    """GET /api/interno/health — valida el canal privado Comercio -> Catálogo."""
+
+    def get(self, request):
+        verificar_credencial_servicio(request)
+        return Response(
+            {"status": "ok", "service": "catalogo-service", "canal": "interno"},
+            status=status.HTTP_200_OK,
+        )
+
+
 class InternoProductosConsultaView(APIView):
     def post(self, request):
         verificar_credencial_servicio(request)
