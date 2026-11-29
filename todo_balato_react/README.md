@@ -1,4 +1,4 @@
-# React conectado a Django: versión sencilla
+﻿# React conectado a Django: versión sencilla
 
 Esta copia de trabajo mantiene intacta la aplicación original `todo-balato` y la
 copia anterior `todo-balato-integracion`.
@@ -43,8 +43,6 @@ no una plantilla Django.
 | Login | Gestión `POST /api/login` |
 | Consultar usuario | Gestión `GET /api/usuarios/me` |
 | Logout | Gestión `POST /api/logout` |
-| Contenidos de Inicio | Gestión `GET /api/contenidos/inicio` |
-| Tema activo del sitio | Gestión `GET /api/temas/activo` |
 | Listar categorías activas | Catálogo `GET /api/categorias` |
 | Listar productos activos | Catálogo `GET /api/productos?page=1&page_size=20` |
 | Destacados disponibles de Inicio | Catálogo `GET /api/productos?page=1&page_size=4&disponible=true` |
@@ -55,9 +53,13 @@ no una plantilla Django.
 | Quitar producto | Comercio `DELETE /api/carrito/items/<producto_id>` |
 | Consultar carrito guardado | Comercio `GET /api/carrito` (disponible en la API; la pantalla del carrito usa el cálculo de precios y existencias) |
 | Crear orden pendiente | Comercio `POST /api/checkout` |
+| Consultar contenidos y tema público | Gestión `GET /api/contenidos` |
+| Consultar/editar contenidos (admin) | Gestión `GET/PATCH /api/admin/contenidos` |
+| Cambiar tema activo (admin) | Gestión `PUT /api/admin/tema-activo` |
 
 El registro envía nombre y apellido por separado. Checkout envía el token JWT y
 la cabecera `Idempotency-Key`.
+
 ## Carrito guardado y carrito anónimo
 
 **Sin sesión (carrito anónimo).** El carrito se guarda en el navegador, en
@@ -124,12 +126,12 @@ tarjetas existentes (`ProductCard`), y consulta dos servicios:
   - `GET /api/productos?page=1&page_size=4&disponible=true` para mostrar hasta
     cuatro productos disponibles (con botones *Ver detalle* y *Agregar al Carrito*).
 - **Gestión (`VITE_GESTION_API_URL`):**
-  - `GET /api/contenidos/inicio` para obtener los textos administrables
-    (`titulo`, `eslogan`, `titulo_categorias`, `titulo_destacados`) y el banner
-    (`banner_principal` con `texto_alternativo` y `banner_enlace`).
-  - `GET /api/temas/activo` (cargado desde `App.jsx`) para aplicar los colores
+  - `GET /api/contenidos` (vía `obtenerContenidosPublicos` en `src/services/contenidos.js`,
+    cargado desde `App.jsx`) para obtener los textos administrables de Inicio
+    (`titulo`, `eslogan`, `titulo_categorias`, `titulo_destacados`), el banner
+    (`banner_principal` con `texto_alternativo` y `banner_enlace`) y los colores
     del tema activo (`color_primario`, `color_secundario`, `color_fondo`,
-    `color_texto`, `color_acento`) mediante variables CSS.
+    `color_texto`, `color_acento`), aplicados con `aplicarTema` (`src/utils/tema.js`).
 
 Cada bloque (contenidos/tema, categorías y productos destacados) maneja de forma
 independiente su estado de carga, error con botón **Reintentar** y estado vacío,
@@ -171,9 +173,23 @@ npm ci
 npm run dev -- --strictPort
 ```
 
-Abre `http://localhost:5173`. No guardes credenciales Django en el frontend.
+## Administración de contenidos y temas (DEA-35)
 
-## Próximas tareas
-
-- Persistir/renovar la sesión después de recargar.
-- Integrar el pago sandbox cuando el backend esté preparado.
+- **Ruta de administración:** `/admin` (por ejemplo `http://127.0.0.1:5173/admin`),
+  separada de la navegación pública.
+- **Acceso:** inicia sesión con el correo y contraseña de una cuenta con rol
+  `ADMIN` y estado `ACTIVO` (creada con `python manage.py createsuperuser` en
+  Gestión).
+- **Campos editables:**
+  - **Inicio:** título principal, eslogan, título de categorías, título de
+    destacados, banner principal (URL/ruta y texto alternativo) y enlace del banner.
+  - **Contacto:** título, introducción, correo, teléfono y horario.
+  - **Quiénes somos:** título, texto principal e imagen (URL/ruta y texto alternativo).
+- **Selección de tema:** permite elegir entre los 4 temas aprobados
+  (`balato-clasico`, `balato-crema`, `balato-oscuro`, `balato-contraste`). Las
+  páginas públicas leen el tema desde Gestión al cargar y aplican sus colores
+  mediante variables CSS (`--tema-*` y `data-tema`).
+- **Errores y persistencia:** los errores de validación de Django se muestran
+  debajo de cada campo sin sobrescribir los valores válidos guardados. Para
+  comprobar persistencia, guarda un cambio, reinicia Gestión y recarga la página
+  pública.

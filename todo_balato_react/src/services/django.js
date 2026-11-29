@@ -1,11 +1,8 @@
 import {
   CATEGORIAS_INICIO_MOCK,
-  CONTENIDOS_INICIO_MOCK,
   PRODUCTOS_INICIO_MOCK,
-  TEMAS_MOCK,
   obtenerModoMockInicio,
   usaMockCatalogo,
-  usaMockGestion,
 } from "../data/mockInicio.js";
 
 const gestionUrl = import.meta.env?.VITE_GESTION_API_URL || "http://127.0.0.1:8000/api";
@@ -184,39 +181,6 @@ export const obtenerProductoCatalogo = async (productoId) => {
     `${catalogoUrl}/productos/${encodeURIComponent(productoId)}`,
     "No se pudo cargar el producto.",
     "Catálogo",
-  );
-};
-
-export const obtenerContenidosInicio = async () => {
-  const modo = obtenerModoMockInicio();
-  if (usaMockGestion(modo)) {
-    if (modo === "error" || modo === "error_gestion") {
-      throw new Error("No se pudieron cargar los contenidos de Inicio desde Gestión.");
-    }
-    if (modo === "vacio") return { pagina: "inicio", results: [] };
-    return CONTENIDOS_INICIO_MOCK;
-  }
-  return obtener(
-    `${gestionUrl}/contenidos/inicio`,
-    "No se pudieron cargar los contenidos de Inicio desde Gestión.",
-    "Gestión",
-  );
-};
-
-export const obtenerTemaActivo = async () => {
-  const modo = obtenerModoMockInicio();
-  if (usaMockGestion(modo)) {
-    if (modo === "error" || modo === "error_gestion") {
-      throw new Error("No se pudo cargar el tema activo desde Gestión.");
-    }
-    if (modo === "tema_oscuro") return TEMAS_MOCK["balato-oscuro"];
-    if (modo === "tema_clasico") return TEMAS_MOCK["balato-clasico"];
-    return TEMAS_MOCK["balato-crema"];
-  }
-  return obtener(
-    `${gestionUrl}/temas/activo`,
-    "No se pudo cargar el tema activo desde Gestión.",
-    "Gestión",
   );
 };
 

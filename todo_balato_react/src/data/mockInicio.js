@@ -67,51 +67,16 @@ export const PRODUCTOS_INICIO_MOCK = {
 };
 
 export const CONTENIDOS_INICIO_MOCK = {
-  pagina: "inicio",
-  results: [
-    {
-      pagina: "inicio",
-      clave: "titulo",
-      tipo: "texto",
-      valor: "Bienvenido a Todo Balato",
-      texto_alternativo: "",
-    },
-    {
-      pagina: "inicio",
-      clave: "eslogan",
-      tipo: "texto",
-      valor: "Bueno, bonito y balato.",
-      texto_alternativo: "",
-    },
-    {
-      pagina: "inicio",
-      clave: "titulo_categorias",
-      tipo: "texto",
-      valor: "Categorías",
-      texto_alternativo: "",
-    },
-    {
-      pagina: "inicio",
-      clave: "titulo_destacados",
-      tipo: "texto",
-      valor: "Productos destacados",
-      texto_alternativo: "",
-    },
-    {
-      pagina: "inicio",
-      clave: "banner_principal",
-      tipo: "imagen",
-      valor: "/logo-todo-balato.png",
-      texto_alternativo: "Ofertas destacadas de Todo Balato",
-    },
-    {
-      pagina: "inicio",
-      clave: "banner_enlace",
-      tipo: "enlace",
-      valor: "/catalogo",
-      texto_alternativo: "",
-    },
-  ],
+  titulo: { tipo: "texto", valor: "Bienvenido a Todo Balato", texto_alternativo: "" },
+  eslogan: { tipo: "texto", valor: "Bueno, bonito y balato.", texto_alternativo: "" },
+  titulo_categorias: { tipo: "texto", valor: "Categorías", texto_alternativo: "" },
+  titulo_destacados: { tipo: "texto", valor: "Productos destacados", texto_alternativo: "" },
+  banner_principal: {
+    tipo: "imagen",
+    valor: "/logo-todo-balato.png",
+    texto_alternativo: "Ofertas destacadas de Todo Balato",
+  },
+  banner_enlace: { tipo: "enlace", valor: "/catalogo", texto_alternativo: "" },
 };
 
 export const TEMAS_MOCK = {

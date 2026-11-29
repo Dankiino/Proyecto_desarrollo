@@ -14,12 +14,11 @@ carrito, pagos) y **Catálogo** (productos, Mongo).
 |---|---|---|
 | **Gestión** (este repo) | PostgreSQL — `gestion_db` (Neon) | Usuarios, autenticación, roles, contenidos, temas, contacto |
 | Comercio | PostgreSQL — `comercio_db` (Neon, proyecto separado) | Carrito, órdenes, pagos |
-| Catálogo (pendiente) | MongoDB — `catalogo_db` (Atlas) | Productos y stock; el servicio Django independiente está pendiente |
+| Catálogo | MongoDB — `catalogo_db` (Atlas) | Productos y stock; servicio Django independiente en `catalogo-service` |
 
-Gestión y Comercio son servicios Django independientes, con sus respectivas
-bases de datos y credenciales. Catálogo aún no cuenta con un servicio Django
-independiente; sus datos están en MongoDB Atlas. La separación futura debe
-mantener la comunicación entre servicios vía API.
+Gestión, Comercio y Catálogo son servicios independientes, con bases de datos y
+credenciales propias. Catálogo accede a MongoDB Atlas; Gestión y Comercio se
+integran con los otros servicios mediante API.
 
 ## Stack
 
@@ -173,8 +172,112 @@ resumida de arriba.
 | POST | `/api/logout` | autenticado | Invalida (blacklist) el refresh token |
 | GET | `/api/usuarios/me` | autenticado | Datos del usuario autenticado |
 | GET | `/api/usuarios` | solo ADMIN activo | Lista todos los usuarios |
+| POST | `/api/usuarios` | solo ADMIN activo | Crea una cuenta activa; admite rol `CLIENTE` o `ADMIN` |
+| GET | `/api/usuarios/<uuid>` | solo ADMIN activo | Consulta una cuenta |
+| PATCH | `/api/usuarios/<uuid>` | solo ADMIN activo | Edita nombre, apellido, correo, rol y opcionalmente contraseña |
+| POST | `/api/usuarios/importar-csv` | solo ADMIN activo | Importa usuarios y devuelve informe por fila |
 | POST | `/api/usuarios/:id/bloquear` | solo ADMIN activo | Bloquea un usuario |
 | POST | `/api/usuarios/:id/desbloquear` | solo ADMIN activo | Reactiva un usuario |
+
+Las rutas de administración rechazan a visitantes, clientes y cuentas bloqueadas
+en Django, aunque se invoquen directamente sin usar la pantalla React. El
+registro público continúa creando únicamente cuentas `CLIENTE` en estado
+`PENDIENTE`. La gestión administrativa nunca devuelve contraseñas; las
+contraseñas nuevas se validan y almacenan usando el hash de Django. No se permite
+el autobloqueo ni bloquear o degradar al último administrador activo.
+
+### Importación de usuarios CSV
+
+Desde `/admin` → **Usuarios**, un administrador activo puede seleccionar un CSV
+de texto UTF-8 (se admite BOM), máximo 5 MB y 1000 filas de datos. El encabezado
+debe contener exactamente las columnas requeridas:
+
+```csv
+nombre,apellido,correo,password,rol
+Camila,Rojas,camila@example.com,Clave-Segura-2026!x,CLIENTE
+```
+
+`nombre`, `apellido`, `correo` y `password` son obligatorios; `rol` es opcional
+y por defecto `CLIENTE`. Los únicos roles admitidos son `CLIENTE` y `ADMIN`.
+Cada fila se valida y guarda de forma independiente: las filas correctas se
+aceptan aunque existan errores en otras. Correos ya registrados o repetidos en
+el archivo, datos requeridos ausentes, formato inválido y contraseñas que no
+cumplan la política se reportan como rechazados con número de fila y motivo.
+Los usuarios importados quedan `ACTIVO`.
+
+La respuesta incluye `total`, `aceptados` y `rechazados`; el panel presenta el
+resultado y permite descargarlo como CSV. Aunque el archivo de entrada contiene
+contraseñas para poder crear las cuentas, el informe nunca las incluye y el
+servidor solo conserva el hash. Usa el archivo únicamente en un canal seguro y
+elimínalo de forma segura una vez terminada la importación.
+
+
+## Mensajes de contacto
+
+El servicio Gestión permite recibir mensajes desde el formulario
+público de React y consultarlos desde el panel administrativo.
+
+Los mensajes se almacenan en PostgreSQL mediante el modelo
+`MensajeContacto`, que contiene:
+
+- `id`: identificador del mensaje.
+- `nombre`: nombre del remitente.
+- `correo`: correo electrónico del remitente.
+- `mensaje`: contenido del mensaje.
+- `fecha_recepcion`: fecha y hora automática de recepción.
+
+### Endpoints
+
+| Método | Ruta | Permiso | Descripción |
+|---|---|---|---|
+| POST | `/api/contacto/` | Público | Recibir y guardar un mensaje |
+| GET | `/api/admin/contacto/` | ADMIN activo | Listar mensajes recibidos |
+| GET | `/api/admin/contacto/<id>/` | ADMIN activo | Consultar un mensaje |
+
+### Validaciones
+
+- Nombre: entre 2 y 100 caracteres.
+- Correo: formato de correo electrónico válido.
+- Mensaje: entre 10 y 2000 caracteres.
+- Los campos son obligatorios.
+- Los datos inválidos generan HTTP 400 con errores por campo.
+- Un mensaje válido se guarda en PostgreSQL y genera HTTP 201.
+
+### Seguridad
+
+El formulario público no requiere autenticación.
+
+Para consultar mensajes se requiere un JWT válido y una cuenta
+con rol `ADMIN`, estado `ACTIVO` e `is_active=True`.
+
+Todos los administradores activos pueden consultar los mensajes.
+Los clientes, administradores bloqueados y usuarios sin sesión
+no tienen acceso.
+
+La autorización se verifica en Django mediante `EsAdminContacto`.
+
+### Pruebas realizadas
+
+- Envío de mensajes desde React: HTTP 201.
+- Validaciones de campos incorrectos: HTTP 400.
+- Listado y detalle con ADMIN activo: HTTP 200.
+- Consulta con CLIENTE activo: HTTP 403.
+- Consulta con ADMIN bloqueado: HTTP 403.
+- Consulta sin autenticación: HTTP 401.
+- Persistencia confirmada después de reiniciar Gestión.
+
+Para ejecutar las migraciones:
+
+```powershell
+python manage.py migrate
+```
+
+Para iniciar Gestión:
+
+```powershell
+python manage.py runserver 8000
+```
+
 
 ## Reglas de negocio implementadas
 
@@ -225,7 +328,7 @@ están definidos en `contenidos/datos_iniciales.py`.
 |---|---|
 | `contenidos_tema` | `balato-clasico` (activo por defecto), `balato-crema`, `balato-oscuro`, `balato-contraste` |
 | `contenidos_contenidopagina` | `inicio`: titulo, eslogan, titulo_categorias, titulo_destacados, banner_principal, banner_enlace |
-| | `contacto`: titulo, introduccion, correo |
+| | `contacto`: titulo, introduccion, correo, telefono, horario |
 | | `quienes-somos`: titulo, texto, imagen |
 
 ### Repetir el proceso
@@ -243,17 +346,67 @@ valor inicial.
 python manage.py shell -c "from contenidos.models import *; print(Tema.objects.count(), ContenidoPagina.objects.count(), list(Tema.objects.filter(activo=True).values_list('id', flat=True)))"
 ```
 
-Resultado esperado tras la primera carga: `4 12 ['balato-clasico']`. También se
+Resultado esperado tras la primera carga: `4 14 ['balato-clasico']`. También se
 pueden revisar en `http://127.0.0.1:8000/admin/` (Contenidos → Temas y
 Contenido páginas).
 
 Para comprobar que no duplica ni sobrescribe:
 
 1. Ejecuta `python manage.py cargar_datos_iniciales` dos veces: la segunda debe
-   informar `0 creados` y el comando de verificación debe seguir mostrando `4 12`.
+   informar `0 creados` y el comando de verificación debe seguir mostrando `4 14`.
 2. Cambia un valor desde el admin (por ejemplo `inicio.titulo`), vuelve a ejecutar
    la carga y confirma que conserva el cambio.
 3. Prueba automática: `python manage.py test contenidos`.
+
+## Administración de contenidos y temas (DEA-35)
+
+### Modelos y migraciones
+
+- `contenidos.Tema` (`contenidos/migrations/0001_initial.py`): almacena los cuatro
+  temas aprobados (`id`, `nombre`, `color_primario`, `color_secundario`,
+  `color_fondo`, `color_texto`, `color_acento`, `activo`).
+- `contenidos.ContenidoPagina` (`contenidos/migrations/0001_initial.py`): almacena
+  cada campo editable identificado por `(pagina, clave)` con `tipo` (`texto`,
+  `imagen` o `enlace`), `valor`, `texto_alternativo`, `actualizado_en` y
+  `actualizado_por`.
+
+### Endpoints
+
+| Método | Ruta | Acceso | Descripción |
+|---|---|---|---|
+| GET | `/api/contenidos` | Público | Devuelve el tema activo y los contenidos agrupados por página (`inicio`, `contacto`, `quienes-somos`). |
+| GET | `/api/admin/contenidos` | ADMIN activo | Devuelve el tema activo, los 4 temas aprobados y la lista de contenidos editables con metadatos de edición. |
+| PATCH | `/api/admin/contenidos` | ADMIN activo | Actualiza uno o más contenidos en una transacción atómica. Si algún campo falla validación devuelve `400` con `campos` y no modifica los valores existentes. |
+| PUT | `/api/admin/tema-activo` | ADMIN activo | Cambia el tema activo a uno de los 4 temas aprobados (`{"tema_id": "balato-oscuro"}`). |
+
+### Autorización y cuenta administrativa
+
+- Todas las rutas `/api/admin/*` exigen token JWT válido (`JWTActivoAuthentication`)
+  y permiso `EsAdminContenidos`: usuario autenticado, `is_active=True`,
+  `rol="ADMIN"` y `estado="ACTIVO"`.
+- Las cuentas administrativas se provisionan con `python manage.py createsuperuser`
+  (nunca se guarda la contraseña en el repositorio ni se permite crear `ADMIN` por registro).
+
+### Validaciones
+
+- `texto`: obligatorio, máximo 2000 caracteres. Para `contacto.correo` se valida
+  formato de correo electrónico.
+- `imagen`: URL `http(s)` válida o ruta interna que comience con `/` (sin espacios),
+  máximo 500 caracteres, y `texto_alternativo` obligatorio (máximo 200 caracteres).
+- `enlace`: URL `http(s)` válida o ruta interna que comience con `/` (sin espacios),
+  máximo 500 caracteres.
+- Solo se pueden editar pares `(pagina, clave)` existentes; claves desconocidas
+  se rechazan con `400`.
+
+### Verificar persistencia
+
+1. Inicia sesión en `/admin` de React con tu cuenta administrativa y entra a la
+   pestaña **Contenidos y tema**.
+2. Edita un texto (por ejemplo `inicio.titulo`) y elige otro tema (por ejemplo
+   `Balato oscuro`).
+3. Reinicia el servidor de Gestión (`Ctrl+C` y vuelve a ejecutar `runserver`).
+4. Recarga la página pública de React o consulta `GET /api/contenidos`: los
+   cambios y el tema seleccionado deben mantenerse porque se guardan en PostgreSQL.
 
 ## Activación de cuentas y recuperación de contraseña
 
@@ -496,11 +649,34 @@ los enlaces funcionan.
 
 ## Pendiente / próximos pasos
 
-- CRUD de contenidos administrables (`ContenidoPagina`) y temas visuales (`Tema`); la carga inicial ya existe.
-- Endpoint de mensajes de contacto (`MensajeContacto`).
-- Importación masiva de usuarios vía CSV (RF12).
-- Conexión del frontend (React) a estos endpoints.
 - Despliegue remoto del servicio.
+
+## Registro de pruebas de integración (entorno real)
+
+Este registro separa los resultados previos documentados de las pruebas
+automatizadas. Los comandos de esta sección permiten repetir las verificaciones
+con la URL de PostgreSQL Neon configurada localmente; no se incluyen
+credenciales ni tokens. Las pruebas no se volvieron a ejecutar al actualizar
+este README.
+
+| Caso | Resultado registrado | Evidencia / cómo repetir |
+|---|---|---|
+| Permisos de contacto por API: sin sesión, CLIENTE activo y ADMIN bloqueado | Sin sesión `401`; CLIENTE y ADMIN bloqueado `403`; ADMIN activo consulta listado y detalle (`200`). | Resultados registrados en «Mensajes de contacto». Repetir con `Invoke-RestMethod` o Postman en `GET /api/admin/contacto/`, usando cada estado de sesión. |
+| Edición de contenidos y cambio de tema por `/admin` | La API y las pruebas de contenidos cubren edición por ADMIN, cambio de tema, rechazo de usuario sin sesión/cliente/ADMIN bloqueado y validación de campos. | `python manage.py test contenidos -v 2` (pruebas Django; no sustituyen el recorrido con Neon y React). |
+| Persistencia de contenidos/tema después de reiniciar Gestión | El README ya describe guardar, reiniciar y volver a consultar; no hay una salida de consola ni valores antes/después adjuntos como evidencia. | Guardar desde React `/admin`, reiniciar `runserver` y consultar `GET /api/contenidos`. Registrar el valor editado y `tema_activo` antes/después. |
+| Mensaje desde React persistido en PostgreSQL tras reinicio | Resultado previamente registrado: envío `201` y persistencia confirmada tras reiniciar Gestión. | Enviar el formulario público y consultar el mensaje desde el panel con ADMIN activo. El registro previo no incluye ID del mensaje ni salida de consulta. |
+
+Para repetir las comprobaciones automatizadas relacionadas:
+
+```powershell
+python manage.py test contenidos contacto -v 2
+```
+
+La suite usa la base de pruebas de Django; un resultado aprobado no demuestra
+por sí solo persistencia en Neon. Para la prueba real, ejecutar el recorrido
+manual con `GESTION_DATABASE_URL` configurada y comprobar el mismo contenido,
+tema y mensaje después del reinicio.
+
 
 ## Primer administrador
 

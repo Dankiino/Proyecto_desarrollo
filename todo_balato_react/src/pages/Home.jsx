@@ -3,65 +3,19 @@ import ProductCard from "../components/ProductCard";
 import {
   listarProductosCatalogo,
   obtenerCategoriasCatalogo,
-  obtenerContenidosInicio,
 } from "../services/django";
+import { campo, textoAlternativo } from "../services/contenidos";
 
 const RUTAS_INTERNAS = {
   "/": "inicio",
   "/inicio": "inicio",
   "/catalogo": "catalogo",
+  "/contacto": "contacto",
   "/quienes-somos": "quienes-somos",
   "/carrito": "carrito",
   "/cuenta": "cuenta",
   "/pago": "pago",
 };
-
-function normalizarContenidos(datos) {
-  if (!datos || typeof datos !== "object") return null;
-
-  const lista = Array.isArray(datos)
-    ? datos
-    : Array.isArray(datos.results)
-      ? datos.results
-      : Array.isArray(datos.contenidos)
-        ? datos.contenidos
-        : null;
-
-  const mapa = {};
-  if (lista) {
-    for (const item of lista) {
-      if (item && typeof item.clave === "string") {
-        mapa[item.clave] = {
-          valor: typeof item.valor === "string" ? item.valor : "",
-          texto_alternativo: typeof item.texto_alternativo === "string" ? item.texto_alternativo : "",
-        };
-      }
-    }
-    return Object.keys(mapa).length > 0 ? mapa : {};
-  }
-
-  const origen = datos.contenidos && typeof datos.contenidos === "object" ? datos.contenidos : datos;
-  const clavesConocidas = [
-    "titulo",
-    "eslogan",
-    "titulo_categorias",
-    "titulo_destacados",
-    "banner_principal",
-    "banner_enlace",
-  ];
-  for (const clave of clavesConocidas) {
-    const entrada = origen[clave];
-    if (typeof entrada === "string") {
-      mapa[clave] = { valor: entrada, texto_alternativo: "" };
-    } else if (entrada && typeof entrada === "object" && typeof entrada.valor === "string") {
-      mapa[clave] = {
-        valor: entrada.valor,
-        texto_alternativo: typeof entrada.texto_alternativo === "string" ? entrada.texto_alternativo : "",
-      };
-    }
-  }
-  return Object.keys(mapa).length > 0 ? mapa : {};
-}
 
 function resolverDestinoBanner(enlace) {
   const limpio = (enlace || "").trim();
@@ -77,16 +31,14 @@ function resolverDestinoBanner(enlace) {
 }
 
 export default function Home({
+  contenidos,
+  cargandoContenidos = false,
+  errorContenidos = "",
+  onReintentarContenidos,
   onNavegar,
   onAgregar,
   onVerProducto,
-  errorTema = "",
-  onReintentarTema,
 }) {
-  const [contenidos, setContenidos] = useState(null);
-  const [cargandoContenidos, setCargandoContenidos] = useState(true);
-  const [errorContenidos, setErrorContenidos] = useState("");
-
   const [categorias, setCategorias] = useState([]);
   const [cargandoCategorias, setCargandoCategorias] = useState(true);
   const [errorCategorias, setErrorCategorias] = useState("");
@@ -95,38 +47,8 @@ export default function Home({
   const [cargandoProductos, setCargandoProductos] = useState(true);
   const [errorProductos, setErrorProductos] = useState("");
 
-  const [intentoContenidos, setIntentoContenidos] = useState(0);
   const [intentoCategorias, setIntentoCategorias] = useState(0);
   const [intentoProductos, setIntentoProductos] = useState(0);
-
-  useEffect(() => {
-    let vigente = true;
-    obtenerContenidosInicio()
-      .then((datos) => {
-        if (!vigente) return;
-        const normalizados = normalizarContenidos(datos);
-        if (!normalizados) {
-          setErrorContenidos("Gestión devolvió un formato inválido para los contenidos de Inicio.");
-          setContenidos(null);
-          return;
-        }
-        setContenidos(normalizados);
-      })
-      .catch((solicitudError) => {
-        if (!vigente) return;
-        setErrorContenidos(
-          solicitudError?.message || "No se pudieron cargar los contenidos de Inicio desde Gestión.",
-        );
-        setContenidos(null);
-      })
-      .finally(() => {
-        if (vigente) setCargandoContenidos(false);
-      });
-
-    return () => {
-      vigente = false;
-    };
-  }, [intentoContenidos]);
 
   useEffect(() => {
     let vigente = true;
@@ -185,13 +107,6 @@ export default function Home({
     };
   }, [intentoProductos]);
 
-  const reintentarContenidos = () => {
-    setErrorContenidos("");
-    setCargandoContenidos(true);
-    setIntentoContenidos((actual) => actual + 1);
-    if (errorTema && onReintentarTema) onReintentarTema();
-  };
-
   const reintentarCategorias = () => {
     setErrorCategorias("");
     setCargandoCategorias(true);
@@ -205,17 +120,15 @@ export default function Home({
   };
 
   const sinContenidos = !cargandoContenidos && !errorContenidos
-    && contenidos && Object.keys(contenidos).length === 0;
+    && (!contenidos || Object.keys(contenidos).length === 0);
 
-  const titulo = contenidos?.titulo?.valor || "Bienvenido a Todo Balato";
-  const eslogan = contenidos?.eslogan?.valor || "";
-  const tituloCategorias = contenidos?.titulo_categorias?.valor || "Categorías";
-  const tituloDestacados = contenidos?.titulo_destacados?.valor || "Productos destacados";
-  const bannerUrl = contenidos?.banner_principal?.valor || "";
-  const bannerAlt = contenidos?.banner_principal?.texto_alternativo || titulo;
-  const destinoBanner = resolverDestinoBanner(contenidos?.banner_enlace?.valor);
-
-  const errorGestion = errorContenidos || errorTema;
+  const titulo = campo(contenidos, "titulo", "Bienvenido a Todo Balato");
+  const eslogan = campo(contenidos, "eslogan", "");
+  const tituloCategorias = campo(contenidos, "titulo_categorias", "Categorías");
+  const tituloDestacados = campo(contenidos, "titulo_destacados", "Productos destacados");
+  const bannerUrl = campo(contenidos, "banner_principal", "");
+  const bannerAlt = textoAlternativo(contenidos, "banner_principal", titulo);
+  const destinoBanner = resolverDestinoBanner(campo(contenidos, "banner_enlace", ""));
 
   return (
     <>
@@ -226,12 +139,18 @@ export default function Home({
           <p role="status" className="inicio-estado">Cargando contenidos de inicio...</p>
         )}
 
-        {!cargandoContenidos && errorGestion && (
+        {!cargandoContenidos && errorContenidos && (
           <div role="alert" className="inicio-alerta">
-            <p>{errorGestion}</p>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={reintentarContenidos}>
-              Reintentar
-            </button>
+            <p>{errorContenidos}</p>
+            {onReintentarContenidos && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onReintentarContenidos}
+              >
+                Reintentar
+              </button>
+            )}
           </div>
         )}
 

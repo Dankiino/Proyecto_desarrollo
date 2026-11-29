@@ -16,35 +16,14 @@ import {
   login,
   logout,
   miUsuario,
-  obtenerTemaActivo,
   quitarDelCarrito,
   registro,
 } from "./services/django";
+import Contacto from "./pages/Contacto";
+import { obtenerContenidosPublicos } from "./services/contenidos";
+import { aplicarTema } from "./utils/tema";
 
 const CLAVE_CARRITO_ANONIMO = "todo_balato_carrito_anonimo";
-const COLOR_HEX = /^#[0-9a-fA-F]{6}$/;
-
-function aplicarTemaCss(datosTema) {
-  const tema = datosTema?.tema && typeof datosTema.tema === "object" ? datosTema.tema : datosTema;
-  if (!tema || typeof tema !== "object") return false;
-
-  const mapa = {
-    "--color-primario": tema.color_primario,
-    "--color-secundario": tema.color_secundario,
-    "--color-fondo": tema.color_fondo,
-    "--color-texto": tema.color_texto,
-    "--color-acento": tema.color_acento,
-  };
-
-  let aplicado = false;
-  for (const [variable, valor] of Object.entries(mapa)) {
-    if (typeof valor === "string" && COLOR_HEX.test(valor.trim())) {
-      document.documentElement.style.setProperty(variable, valor.trim());
-      aplicado = true;
-    }
-  }
-  return aplicado;
-}
 
 function leerCarritoAnonimo() {
   try {
@@ -72,33 +51,41 @@ export default function App() {
   const [sesion, setSesion] = useState(null);
   const [cotizacion, setCotizacion] = useState(null);
   const [errorCarrito, setErrorCarrito] = useState("");
-  const [errorTema, setErrorTema] = useState("");
-  const [intentoTema, setIntentoTema] = useState(0);
   const [orden, setOrden] = useState(null);
+  const [contenidos, setContenidos] = useState(null);
+  const [cargandoContenidos, setCargandoContenidos] = useState(true);
+  const [errorContenidos, setErrorContenidos] = useState("");
+  const [intentoContenidos, setIntentoContenidos] = useState(0);
   const llaveOrden = useRef(null);
 
   useEffect(() => {
     let vigente = true;
-    obtenerTemaActivo()
-      .then((tema) => {
+    obtenerContenidosPublicos()
+      .then((datos) => {
         if (!vigente) return;
-        const aplicado = aplicarTemaCss(tema);
-        if (!aplicado) {
-          setErrorTema("Gestión devolvió un tema sin colores válidos.");
-        } else {
-          setErrorTema("");
+        if (!datos || typeof datos !== "object") {
+          setErrorContenidos("Gestión devolvió un formato inválido para los contenidos y el tema.");
+          setContenidos(null);
+          return;
         }
+        if (datos.tema) aplicarTema(datos.tema);
+        setContenidos(datos.paginas && typeof datos.paginas === "object" ? datos.paginas : {});
+        setErrorContenidos("");
       })
       .catch((error) => {
-        if (vigente) {
-          setErrorTema(error?.message || "No se pudo cargar el tema activo desde Gestión.");
-        }
+        if (!vigente) return;
+        setErrorContenidos(
+          error?.message || "No se pudieron cargar los contenidos ni el tema desde Gestión.",
+        );
+        setContenidos(null);
+      })
+      .finally(() => {
+        if (vigente) setCargandoContenidos(false);
       });
-
     return () => {
       vigente = false;
     };
-  }, [intentoTema]);
+  }, [intentoContenidos]);
 
   useEffect(() => {
     // Con sesión iniciada el carrito vive en Comercio, no en el navegador.
@@ -272,19 +259,30 @@ export default function App() {
       />
 
       <main className="contenido">
+
         {pagina === "inicio" && (
           <Home
+            contenidos={contenidos?.inicio}
+            cargandoContenidos={cargandoContenidos}
+            errorContenidos={errorContenidos}
+            onReintentarContenidos={() => {
+              setErrorContenidos("");
+              setCargandoContenidos(true);
+              setIntentoContenidos((actual) => actual + 1);
+            }}
             onNavegar={navegar}
             onAgregar={agregar}
             onVerProducto={verProducto}
-            errorTema={errorTema}
-            onReintentarTema={() => {
-              setErrorTema("");
-              setIntentoTema((actual) => actual + 1);
-            }}
           />
         )}
-        {pagina === "quienes-somos" && <QuienesSomos onNavegar={navegar} />}
+
+        {pagina === "quienes-somos" && (
+          <QuienesSomos
+            contenidos={contenidos?.["quienes-somos"]}
+            onNavegar={navegar}
+          />
+        )}
+
         {pagina === "catalogo" && (
           <Catalog
             key={categoria}
@@ -294,6 +292,7 @@ export default function App() {
             onVerProducto={verProducto}
           />
         )}
+
         {pagina === "producto" && (
           <ProductDetail
             productoId={productoId}
@@ -301,6 +300,9 @@ export default function App() {
             onAgregar={agregar}
           />
         )}
+
+
+
         {pagina === "carrito" && (
           <CartPage
             lineas={lineas}
@@ -332,6 +334,7 @@ export default function App() {
             onLogout={cerrarSesion}
           />
         )}
+        {pagina === "contacto" && <Contacto contenidos={contenidos?.contacto} />}
       </main>
 
       <Footer onNavegar={navegar} />
