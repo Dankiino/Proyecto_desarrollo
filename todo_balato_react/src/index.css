@@ -375,6 +375,10 @@ button { font-family: inherit; cursor: pointer; }
   margin: 0 0 10px;
 }
 
+.producto-info .producto-precio {
+  margin: auto 0 6px;
+}
+
 .producto-disponible {
   color: #247A38;
   font-weight: bold;
@@ -389,7 +393,7 @@ button { font-family: inherit; cursor: pointer; }
 
 .producto-info .producto-disponible,
 .producto-info .producto-agotado {
-  margin: auto 0 12px;
+  margin: 0 0 12px;
 }
 
 .producto-boton {
