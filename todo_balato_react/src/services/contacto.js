@@ -1,4 +1,4 @@
-const USAR_MOCK_CONTACTO = import.meta.env.VITE_CONTACTO_REAL !== "true";
+const USAR_MOCK_CONTACTO = import.meta.env.VITE_CONTACTO_REAL === "false";
 
 function simularRespuestaMock(payload) {
   return new Promise((resolve, reject) => {
