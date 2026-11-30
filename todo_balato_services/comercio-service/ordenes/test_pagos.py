@@ -190,3 +190,10 @@ class IniciarPagoTests(TestCase):
         self.inventario.verificar_reserva.assert_called_once()
         self.webpay.crear.assert_called_once()
         self.assertEqual(Pago.objects.count(), 1)
+
+    def test_orden_que_no_esta_pendiente_de_pago_no_inicia_pago(self):
+        for estado in ("CONFIRMADA", "CANCELADA", "VENCIDA", "REVISION_REQUERIDA"):
+            with self.subTest(estado):
+                Orden.objects.filter(id=self.orden.id).update(estado=estado)
+                self.assertEqual(self.iniciar().status_code, 409)
+        self.webpay.crear.assert_not_called()
