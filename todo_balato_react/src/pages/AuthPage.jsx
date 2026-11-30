@@ -2,12 +2,13 @@ import { useState } from "react";
 import Card from "../components/Card";
 import Button from "../components/Button";
 import Field from "../components/Field";
-import { reenviarActivacion } from "../services/django";
+import { reenviarActivacion, solicitarRecuperacionPassword } from "../services/django";
 
 const TITULOS = {
   login: "Iniciar Sesión",
   registro: "Crear Cuenta",
   reenviar: "Reenviar Activación",
+  recuperar: "Recuperar Contraseña",
 };
 
 export default function AuthPage({ sesion, onLogin, onRegistro, onLogout }) {
@@ -43,6 +44,10 @@ export default function AuthPage({ sesion, onLogin, onRegistro, onLogout }) {
       } else if (vista === "reenviar") {
         const res = await reenviarActivacion(correo.trim());
         setMensaje(res?.detail || "Si el correo corresponde a una cuenta elegible, enviaremos un enlace.");
+      } else if (vista === "recuperar") {
+        const res = await solicitarRecuperacionPassword(correo.trim());
+        setMensaje(res?.detail || "Si el correo corresponde a una cuenta elegible, enviaremos un enlace.");
+        setCorreo("");
       }
     } catch (solicitudError) {
       setError(solicitudError.message);
@@ -77,7 +82,9 @@ export default function AuthPage({ sesion, onLogin, onRegistro, onLogout }) {
       ? "Ingresar"
       : vista === "registro"
         ? "Registrarse"
-        : "Reenviar enlace";
+        : vista === "recuperar"
+          ? "Enviar enlace de recuperación"
+          : "Reenviar enlace";
 
   return (
     <div className="pagina-angosta">
@@ -110,6 +117,9 @@ export default function AuthPage({ sesion, onLogin, onRegistro, onLogout }) {
         <div className="auth-links">
           {vista === "login" ? (
             <>
+              <button type="button" onClick={() => cambiarVista("recuperar")} className="btn-link">
+                ¿Olvidaste tu contraseña?
+              </button>
               <button type="button" onClick={() => cambiarVista("reenviar")} className="btn-link">
                 ¿No recibiste el enlace de activación?
               </button>
