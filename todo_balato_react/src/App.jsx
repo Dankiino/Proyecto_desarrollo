@@ -7,6 +7,7 @@ import CartPage from "./pages/CartPage";
 import CheckoutPage from "./pages/CheckoutPage";
 import AuthPage from "./pages/AuthPage";
 import ActivateAccountPage from "./pages/ActivateAccountPage";
+import ResetPasswordPage from "./pages/ResetPasswordPage";
 import QuienesSomos from "./pages/QuienesSomos";
 import ProductDetail from "./pages/ProductDetail";
 import {
@@ -48,6 +49,7 @@ function leerRutaInicial() {
   const ruta = window.location.pathname.replace(/\/+$/, "");
   const token = new URLSearchParams(window.location.search).get("token") || "";
   if (ruta === "/activar") return { pagina: "activar", token };
+  if (ruta === "/restablecer-password") return { pagina: "restablecer-password", token };
   return { pagina: "inicio", token: "" };
 }
 
@@ -334,6 +336,12 @@ export default function App() {
         )}
         {pagina === "activar" && (
           <ActivateAccountPage
+            token={rutaInicial.token}
+            onIrACuenta={() => navegar("cuenta")}
+          />
+        )}
+        {pagina === "restablecer-password" && (
+          <ResetPasswordPage
             token={rutaInicial.token}
             onIrACuenta={() => navegar("cuenta")}
           />
