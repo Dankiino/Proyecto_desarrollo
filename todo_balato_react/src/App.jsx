@@ -6,6 +6,7 @@ import Catalog from "./pages/Catalog";
 import CartPage from "./pages/CartPage";
 import CheckoutPage from "./pages/CheckoutPage";
 import AuthPage from "./pages/AuthPage";
+import ActivateAccountPage from "./pages/ActivateAccountPage";
 import QuienesSomos from "./pages/QuienesSomos";
 import ProductDetail from "./pages/ProductDetail";
 import {
@@ -16,6 +17,7 @@ import {
   login,
   logout,
   miUsuario,
+  obtenerOrden,
   quitarDelCarrito,
   registro,
 } from "./services/django";
@@ -42,8 +44,16 @@ function leerCarritoAnonimo() {
 const aCarritoReact = (items) =>
   items.map((item) => ({ id: item.producto_id, cantidad: item.cantidad }));
 
+function leerRutaInicial() {
+  const ruta = window.location.pathname.replace(/\/+$/, "");
+  const token = new URLSearchParams(window.location.search).get("token") || "";
+  if (ruta === "/activar") return { pagina: "activar", token };
+  return { pagina: "inicio", token: "" };
+}
+
 export default function App() {
-  const [pagina, setPagina] = useState("inicio");
+  const [rutaInicial] = useState(leerRutaInicial);
+  const [pagina, setPagina] = useState(rutaInicial.pagina);
   const [productoId, setProductoId] = useState("");
   const [categoria, setCategoria] = useState("");
   const [busqueda, setBusqueda] = useState("");
@@ -106,6 +116,9 @@ export default function App() {
   }, [carrito]);
 
   const navegar = (destino, cat = "") => {
+    if (window.location.pathname !== "/" || window.location.search) {
+      window.history.replaceState({}, "", "/");
+    }
     setCategoria(cat);
     setBusqueda("");
     setPagina(destino);
@@ -234,6 +247,11 @@ export default function App() {
     setCarrito([]);
   };
 
+  const consultarEstadoOrden = async () => {
+    const respuesta = await obtenerOrden(orden.id, sesion.access);
+    setOrden(respuesta.orden);
+  };
+
   return (
     <>
       <Navbar
@@ -302,6 +320,7 @@ export default function App() {
             orden={orden}
             puedePagar={Boolean(cotizacion?.puede_pagar)}
             onConfirmar={confirmarOrden}
+            onConsultarEstado={consultarEstadoOrden}
             onNavegar={navegar}
           />
         )}
@@ -311,6 +330,12 @@ export default function App() {
             onLogin={iniciarSesion}
             onRegistro={crearCuenta}
             onLogout={cerrarSesion}
+          />
+        )}
+        {pagina === "activar" && (
+          <ActivateAccountPage
+            token={rutaInicial.token}
+            onIrACuenta={() => navegar("cuenta")}
           />
         )}
         {pagina === "contacto" && <Contacto contenidos={contenidos?.contacto} />}
