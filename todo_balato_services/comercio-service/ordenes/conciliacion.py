@@ -1,10 +1,12 @@
 import logging
 import re
+from decimal import Decimal, InvalidOperation
+from functools import partial
 from django.db import transaction
 from django.utils import timezone
 
 from . import inventario, notificaciones, webpay
-from .models import EjecucionConciliacion, Orden, Pago
+from .models import EjecucionConciliacion, Orden, Pago, RevisionAdministrativa
 
 log = logging.getLogger(__name__)
 
@@ -24,7 +26,17 @@ def _sanear_error(exc):
     return f"{nombre_clase}: {mensaje}"[:500]
 
 
-def _registrar_ejecucion(orden, resultado, requiere_revision_manual=False, error=None):
+def _registrar_ejecucion(
+    orden, resultado, requiere_revision_manual=False, error=None, administrador_id=None,
+):
+    if administrador_id is not None:
+        return RevisionAdministrativa.objects.create(
+            orden=orden,
+            administrador_id=administrador_id,
+            resultado=resultado,
+            requiere_revision_manual=requiere_revision_manual,
+        )
+
     error_saneado = _sanear_error(error) if error else None
     ejecucion = EjecucionConciliacion.objects.filter(orden=orden).order_by("-ejecutado_en").first()
     if ejecucion:
@@ -106,7 +118,11 @@ def _consultar_y_evaluar_webpay(orden, pago):
         pago.save()
         return "NO_APROBADO", None
 
-    if r.get("buy_order") != pago.buy_order or int(r.get("amount", -1)) != int(orden.total):
+    try:
+        monto_coincide = Decimal(str(r.get("amount"))) == orden.total
+    except InvalidOperation:
+        monto_coincide = False
+    if r.get("buy_order") != pago.buy_order or not monto_coincide:
         pago.estado = "INCONSISTENTE"
         pago.save()
         return "INCONSISTENTE", "Webpay autorizó pero buy_order o monto no coinciden."
@@ -118,14 +134,15 @@ def _consultar_y_evaluar_webpay(orden, pago):
     return "APROBADO", None
 
 
-def conciliar_orden(orden_id, ahora=None):
-    ejecucion = _conciliar_orden_tx(orden_id, ahora=ahora)
+def conciliar_orden(orden_id, ahora=None, *, administrador_id=None):
+    ejecucion = _conciliar_orden_tx(orden_id, ahora=ahora, administrador_id=administrador_id)
     if ejecucion and ejecucion.resultado == "CONFIRMADA_TARDIA":
         notificaciones.enviar_confirmacion_compra(orden_id)
     return ejecucion
 
 
-def _conciliar_orden_tx(orden_id, ahora=None):
+def _conciliar_orden_tx(orden_id, ahora=None, *, administrador_id=None):
+    registrar = partial(_registrar_ejecucion, administrador_id=administrador_id)
     referencia_tiempo = ahora or timezone.now()
 
     with transaction.atomic():
@@ -136,7 +153,7 @@ def _conciliar_orden_tx(orden_id, ahora=None):
         pago = Pago.objects.select_for_update().filter(orden=orden).first()
 
         if orden.estado == "CONFIRMADA":
-            return _registrar_ejecucion(orden, "SIN_CAMBIOS", requiere_revision_manual=False)
+            return registrar(orden, "SIN_CAMBIOS", requiere_revision_manual=False)
 
         if orden.estado == "VENCIDA":
             if pago and pago.token_ws and pago.estado not in ("RECHAZADO", "CANCELADO"):
@@ -144,20 +161,20 @@ def _conciliar_orden_tx(orden_id, ahora=None):
                 if decision == "APROBADO":
                     orden.estado = "REVISION_REQUERIDA"
                     orden.save()
-                    return _registrar_ejecucion(
+                    return registrar(
                         orden,
                         "REVISION_MANUAL",
                         requiere_revision_manual=True,
                         error=err or RuntimeError("Pago aprobado en orden previamente marcada como VENCIDA."),
                     )
-            return _registrar_ejecucion(orden, "SIN_CAMBIOS", requiere_revision_manual=False)
+            return registrar(orden, "SIN_CAMBIOS", requiere_revision_manual=False)
 
         if orden.estado in ("RECHAZADA", "CANCELADA"):
-            return _registrar_ejecucion(orden, "SIN_CAMBIOS", requiere_revision_manual=False)
+            return registrar(orden, "SIN_CAMBIOS", requiere_revision_manual=False)
 
         if orden.estado == "REVISION_REQUERIDA":
             if pago and pago.estado == "INCONSISTENTE":
-                return _registrar_ejecucion(
+                return registrar(
                     orden,
                     "REVISION_MANUAL",
                     requiere_revision_manual=True,
@@ -170,14 +187,14 @@ def _conciliar_orden_tx(orden_id, ahora=None):
                     if not orden.confirmada_en:
                         orden.confirmada_en = referencia_tiempo
                     orden.save()
-                    return _registrar_ejecucion(orden, "CONFIRMADA_TARDIA", requiere_revision_manual=False)
-                return _registrar_ejecucion(
+                    return registrar(orden, "CONFIRMADA_TARDIA", requiere_revision_manual=False)
+                return registrar(
                     orden,
                     "REVISION_MANUAL",
                     requiere_revision_manual=True,
                     error=err_consolidar,
                 )
-            return _registrar_ejecucion(
+            return registrar(
                 orden,
                 "REVISION_MANUAL",
                 requiere_revision_manual=True,
@@ -185,10 +202,14 @@ def _conciliar_orden_tx(orden_id, ahora=None):
             )
 
         expirada = bool(orden.reserva_expira_en and orden.reserva_expira_en <= referencia_tiempo)
-        if not expirada and orden.estado != "CONFIRMACION_PENDIENTE":
-            return _registrar_ejecucion(orden, "SIN_CAMBIOS", requiere_revision_manual=False)
+        confirmacion_pendiente = orden.estado == "CONFIRMACION_PENDIENTE" or (
+            administrador_id is not None and pago is not None
+            and pago.estado in ("POR_VERIFICAR", "INCONSISTENTE")
+        )
+        if not expirada and not confirmacion_pendiente:
+            return registrar(orden, "SIN_CAMBIOS", requiere_revision_manual=False)
 
-        if orden.estado == "CONFIRMACION_PENDIENTE":
+        if confirmacion_pendiente:
             decision, err = _consultar_y_evaluar_webpay(orden, pago)
             if decision == "APROBADO":
                 ok_consolidar, err_consolidar = _intentar_consolidar_stock(orden)
@@ -197,10 +218,10 @@ def _conciliar_orden_tx(orden_id, ahora=None):
                     if not orden.confirmada_en:
                         orden.confirmada_en = referencia_tiempo
                     orden.save()
-                    return _registrar_ejecucion(orden, "CONFIRMADA_TARDIA", requiere_revision_manual=False)
+                    return registrar(orden, "CONFIRMADA_TARDIA", requiere_revision_manual=False)
                 orden.estado = "REVISION_REQUERIDA"
                 orden.save()
-                return _registrar_ejecucion(
+                return registrar(
                     orden,
                     "REVISION_MANUAL",
                     requiere_revision_manual=True,
@@ -209,14 +230,14 @@ def _conciliar_orden_tx(orden_id, ahora=None):
             if decision == "INCONSISTENTE":
                 orden.estado = "REVISION_REQUERIDA"
                 orden.save()
-                return _registrar_ejecucion(
+                return registrar(
                     orden,
                     "REVISION_MANUAL",
                     requiere_revision_manual=True,
                     error=err,
                 )
             if decision == "SIN_RESPUESTA":
-                return _registrar_ejecucion(
+                return registrar(
                     orden,
                     "ERROR",
                     requiere_revision_manual=True,
@@ -226,13 +247,13 @@ def _conciliar_orden_tx(orden_id, ahora=None):
             orden.save()
             ok_liberar, err_liberar = _intentar_liberar_stock(orden)
             if not ok_liberar:
-                return _registrar_ejecucion(
+                return registrar(
                     orden,
                     "VENCIDA_LIBERADA",
                     requiere_revision_manual=True,
                     error=err_liberar,
                 )
-            return _registrar_ejecucion(orden, "VENCIDA_LIBERADA", requiere_revision_manual=False)
+            return registrar(orden, "VENCIDA_LIBERADA", requiere_revision_manual=False)
 
         decision, err = _consultar_y_evaluar_webpay(orden, pago)
 
@@ -243,10 +264,10 @@ def _conciliar_orden_tx(orden_id, ahora=None):
                 if not orden.confirmada_en:
                     orden.confirmada_en = referencia_tiempo
                 orden.save()
-                return _registrar_ejecucion(orden, "CONFIRMADA_TARDIA", requiere_revision_manual=False)
+                return registrar(orden, "CONFIRMADA_TARDIA", requiere_revision_manual=False)
             orden.estado = "REVISION_REQUERIDA"
             orden.save()
-            return _registrar_ejecucion(
+            return registrar(
                 orden,
                 "REVISION_MANUAL",
                 requiere_revision_manual=True,
@@ -256,7 +277,7 @@ def _conciliar_orden_tx(orden_id, ahora=None):
         if decision == "INCONSISTENTE":
             orden.estado = "REVISION_REQUERIDA"
             orden.save()
-            return _registrar_ejecucion(
+            return registrar(
                 orden,
                 "REVISION_MANUAL",
                 requiere_revision_manual=True,
@@ -264,7 +285,7 @@ def _conciliar_orden_tx(orden_id, ahora=None):
             )
 
         if decision == "SIN_RESPUESTA":
-            return _registrar_ejecucion(
+            return registrar(
                 orden,
                 "ERROR",
                 requiere_revision_manual=True,
@@ -275,13 +296,13 @@ def _conciliar_orden_tx(orden_id, ahora=None):
         orden.save()
         ok_liberar, err_liberar = _intentar_liberar_stock(orden)
         if not ok_liberar:
-            return _registrar_ejecucion(
+            return registrar(
                 orden,
                 "VENCIDA_LIBERADA",
                 requiere_revision_manual=True,
                 error=err_liberar,
             )
-        return _registrar_ejecucion(orden, "VENCIDA_LIBERADA", requiere_revision_manual=False)
+        return registrar(orden, "VENCIDA_LIBERADA", requiere_revision_manual=False)
 
 
 def conciliar_ordenes_vencidas(ahora=None, limite=None):

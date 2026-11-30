@@ -269,3 +269,12 @@ npm run dev -- --strictPort
   debajo de cada campo sin sobrescribir los valores válidos guardados. Para
   comprobar persistencia, guarda un cambio, reinicia Gestión y recarga la página
   pública.
+
+## Pedidos y pagos en el panel administrativo
+
+En el panel, abre **Pedidos** con una cuenta `ADMIN` y `ACTIVO`. La pestaña parte
+mostrando los pedidos que requieren atención. Usa **Alcance** para ver todos,
+y filtra por estado o fecha de creación (límites inclusivos, en UTC).
+**Ver detalle** muestra los datos guardados en Comercio, incluido el ID del cliente.
+**Comprobar pago y pedido** ejecuta la conciliación en Comercio y muestra el resultado por separado. Si el pago ya fue aprobado, el botón indica que comprueba la confirmación del pedido.
+El panel usa `VITE_COMERCIO_API_URL`.
