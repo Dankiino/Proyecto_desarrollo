@@ -15,6 +15,7 @@ class Orden(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     cliente_id = models.UUIDField(db_index=True)  # referencia al Usuario de Gestión, no FK real
+    cliente_correo = models.EmailField(blank=True, default="")
     estado = models.CharField(max_length=30, choices=ESTADO_CHOICES, default="PENDIENTE_PAGO")
     moneda = models.CharField(max_length=3, default="CLP")
     total = models.DecimalField(max_digits=12, decimal_places=0, default=0)
@@ -97,8 +98,17 @@ class Notificacion(models.Model):
     estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default="PENDIENTE")
     intentos = models.PositiveIntegerField(default=0)
     ultimo_error = models.TextField(null=True, blank=True)
+    enviado_en = models.DateTimeField(null=True, blank=True)
     creado_en = models.DateTimeField(auto_now_add=True)
     actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["orden", "tipo"], name="uniq_notificacion_orden_tipo"),
+        ]
+
+    def __str__(self):
+        return f"{self.tipo} -> {self.destinatario} ({self.estado})"
 
 
 class EjecucionConciliacion(models.Model):

@@ -4,7 +4,7 @@ import uuid
 from django.db import transaction
 from django.utils import timezone
 
-from . import inventario, webpay
+from . import inventario, notificaciones, webpay
 from .models import Orden, Pago
 
 log = logging.getLogger(__name__)  # nunca se registra el token de Webpay
@@ -25,8 +25,6 @@ def iniciar_pago(orden_id, cliente_id):
         orden = Orden.objects.select_for_update().filter(id=orden_id, cliente_id=cliente_id).first()
         if not orden:
             raise PagoError(404, "no_encontrado", "La orden no existe.")
-        if orden.estado != "PENDIENTE_PAGO" or orden.moneda != "CLP":
-            raise PagoError(409, "conflicto", "La orden no se puede pagar.")
         if (
             orden.reserva_expira_en
             and orden.reserva_expira_en <= timezone.now()
@@ -43,9 +41,13 @@ def iniciar_pago(orden_id, cliente_id):
             return pago.url_pago, pago.token_ws
 
         try:
-            inventario.reservar(orden)
-        except Exception:
-            raise PagoError(503, "servicio_no_disponible", "No se pudo reservar el stock.")
+            inventario.verificar_reserva(orden)
+        except inventario.InventarioNoDisponible:
+            raise PagoError(
+                503,
+                "reserva_no_disponible",
+                "No se pudo verificar la reserva de stock.",
+            )
         try:
             r = webpay.crear("O" + orden.id.hex[:25], str(orden.id), int(orden.total))
         except Exception as e:
@@ -79,7 +81,10 @@ def _resolver(pago_id, cancelado):
             _cancelar(pago) if cancelado else _verificar(pago)
         if pago.estado == "APROBADO" and pago.orden.estado == "CONFIRMACION_PENDIENTE":
             _consolidar(pago.orden)
-        return pago.orden
+        orden = pago.orden
+    if orden.estado == "CONFIRMADA":
+        notificaciones.enviar_confirmacion_compra(orden.id)
+    return orden
 
 
 def _verificar(pago):

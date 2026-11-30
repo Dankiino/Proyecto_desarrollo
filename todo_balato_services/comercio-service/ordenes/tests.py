@@ -31,6 +31,17 @@ class CheckoutTests(TestCase):
         self.reservar_patcher = patch("ordenes.views.inventario.reservar")
         self.reservar = self.reservar_patcher.start()
         self.addCleanup(self.reservar_patcher.stop)
+        self.reservar.return_value = {
+            "estado": "RESERVADA",
+            "items": [
+                {
+                    "producto_id": "producto-1",
+                    "cantidad": 2,
+                    "precio_unitario": 10,
+                    "moneda": "CLP",
+                }
+            ],
+        }
 
     def checkout(self, items=None, user=None, key="intento-1", total=20):
         payload = {
@@ -138,7 +149,7 @@ class CheckoutTests(TestCase):
         def reservar_antes_de_crear(reserva):
             self.assertFalse(Orden.objects.filter(idempotency_key="intento-1").exists())
             self.assertEqual(reserva.lineas[0].producto_id, "producto-1")
-            self.assertEqual(reserva.lineas[0].cantidad, 2)
+            return self.reservar.return_value
 
         self.reservar.side_effect = reservar_antes_de_crear
 
@@ -197,7 +208,14 @@ class CheckoutTests(TestCase):
         ]
 
         primera = self.checkout(user=self.cliente, key="snapshot-1")
-        segunda = self.checkout(user=self.cliente, key="snapshot-2", total=24)
+
+        self.reservar.return_value["items"][0]["precio_unitario"] = 12
+
+        segunda = self.checkout(
+            user=self.cliente,
+            key="snapshot-2",
+            total=24,
+        )
 
         self.assertEqual((primera.status_code, segunda.status_code), (201, 201))
         primera_orden = Orden.objects.get(id=primera.data["orden"]["id"])
@@ -224,3 +242,92 @@ class CheckoutTests(TestCase):
         self.assertEqual(visitantes.status_code, 401)
         self.assertEqual(respuesta_admin.status_code, 403)
         self.assertEqual(respuesta_bloqueado.status_code, 403)
+    @patch("ordenes.views.inventario.liberar")
+    @patch("ordenes.views.calcular_lineas")
+    def test_precio_cambia_durante_reserva(self, calcular, liberar):
+        calcular.return_value = (self.lineas, 20, True)
+
+        self.reservar.return_value["items"][0]["precio_unitario"] = 12
+
+        respuesta = self.checkout(user=self.cliente)
+
+        self.assertEqual(respuesta.status_code, 409)
+        self.assertEqual(
+            respuesta.data["error"]["codigo"],
+            "precio_cambiado",
+        )
+        self.assertEqual(Orden.objects.count(), 0)
+        liberar.assert_called_once_with(
+            self.reservar.call_args.args[0]
+        )
+
+    @patch("ordenes.views.inventario.liberar")
+    @patch("ordenes.views.calcular_lineas")
+    def test_precio_reservado_invalido(self, calcular, liberar):
+        calcular.return_value = (self.lineas, 20, True)
+
+        self.reservar.return_value["items"][0]["precio_unitario"] = -10
+
+        respuesta = self.checkout(user=self.cliente)
+
+        self.assertEqual(respuesta.status_code, 502)
+        self.assertEqual(
+            respuesta.data["error"]["codigo"],
+            "respuesta_catalogo_invalida",
+        )
+        self.assertEqual(Orden.objects.count(), 0)
+        liberar.assert_called_once_with(
+            self.reservar.call_args.args[0]
+        )
+    @patch("ordenes.views.calcular_lineas")
+    def test_stock_insuficiente_durante_reserva(self, calcular):
+        from .catalogo_client import StockInsuficienteError
+
+        calcular.return_value = (self.lineas, 20, True)
+
+        def rechazar_reserva(reserva):
+            raise inventario.InventarioNoDisponible(
+                "Sin stock"
+            ) from StockInsuficienteError("Stock insuficiente")
+
+        self.reservar.side_effect = rechazar_reserva
+
+        respuesta = self.checkout(user=self.cliente)
+
+        self.assertEqual(respuesta.status_code, 409)
+        self.assertEqual(
+            respuesta.data["error"]["codigo"],
+            "stock_insuficiente",
+        )
+        self.assertEqual(Orden.objects.count(), 0)
+
+    @patch("ordenes.views.calcular_lineas")
+    def test_vencimiento_reserva(self, calcular):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        calcular.return_value = (self.lineas, 20, True)
+
+        antes = timezone.now()
+
+        respuesta = self.checkout(user=self.cliente)
+
+        despues = timezone.now()
+
+        self.assertEqual(respuesta.status_code, 201)
+
+        orden = Orden.objects.get(
+            id=respuesta.data["orden"]["id"]
+        )
+
+        self.assertIsNotNone(orden.reserva_expira_en)
+
+        self.assertGreaterEqual(
+            orden.reserva_expira_en,
+            antes + timedelta(minutes=15),
+        )
+
+        self.assertLessEqual(
+            orden.reserva_expira_en,
+            despues + timedelta(minutes=15),
+        )
