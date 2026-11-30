@@ -58,6 +58,16 @@ button { font-family: inherit; cursor: pointer; }
 .filtros fieldset { border: 1px solid #DDDDDD; border-radius: 6px; display: flex; flex-direction: column; gap: 6px; }
 .catalogo section { flex: 1; min-width: 0; }
 .catalogo .productos-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); margin: 20px 0 0; }
+.catalogo-cabecera { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.catalogo-resumen { font-size: 0.9rem; font-weight: 600; opacity: 0.85; }
+.filtros-precio { display: flex; flex-direction: column; gap: 6px; }
+.filtros-precio input[type="range"] { width: 100%; accent-color: var(--tema-primario); cursor: pointer; }
+.filtros-rango { display: flex; justify-content: space-between; font-size: 0.78rem; opacity: 0.8; }
+.catalogo-paginacion { display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 28px; }
+.paginacion-btn { padding: 8px 14px; border-radius: 6px; border: 1px solid #E5D8B5; background: #FFFFFF; color: #171717; font-weight: 700; font-size: 0.92rem; transition: background 0.15s, color 0.15s; }
+.paginacion-btn:hover:not(:disabled):not(.activa) { background: var(--tema-acento); color: #171717; }
+.paginacion-btn.activa { background: var(--tema-primario); border-color: var(--tema-primario); color: #FFFFFF; }
+.paginacion-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 @media (max-width: 700px) {
   .catalogo { flex-direction: column; }
   .filtros { width: 100%; }
@@ -1741,6 +1751,7 @@ button { font-family: inherit; cursor: pointer; }
 
 :root[data-tema="balato-oscuro"] .card,
 :root[data-tema="balato-oscuro"] .categoria-btn,
+:root[data-tema="balato-oscuro"] .paginacion-btn:not(.activa),
 :root[data-tema="balato-oscuro"] .filtros,
 :root[data-tema="balato-oscuro"] .producto-card,
 :root[data-tema="balato-oscuro"] .contacto-contenedor {
