@@ -60,7 +60,16 @@ async function enviar(url, datos, token, idempotencyKey, metodo = "POST") {
   return resultado;
 }
 
+const activacionesPorToken = new Map();
+
 export const registro = (datos) => enviar(`${gestionUrl}/registro`, datos);
+export const activarCuenta = (token) => {
+  if (!activacionesPorToken.has(token)) {
+    activacionesPorToken.set(token, enviar(`${gestionUrl}/activar`, { token }));
+  }
+  return activacionesPorToken.get(token);
+};
+export const reenviarActivacion = (correo) => enviar(`${gestionUrl}/activar/reenviar`, { correo });
 export const login = (datos) => enviar(`${gestionUrl}/login`, datos);
 export const miUsuario = async (token) => {
   let respuesta;
