@@ -3,7 +3,12 @@ from .views import CarritoCalcularView, CheckoutView, ConsultarOrdenView
 from .views_pagos import IniciarPagoView, ReverificarPagoView, retorno_webpay
 from .carrito_views import CarritoView, CombinarCarritoView, ItemCarritoView
 
+from .admin_ordenes import AdminOrdenDetalleView, AdminOrdenRevisionView, AdminOrdenesView
+
 urlpatterns = [
+    path("admin/ordenes", AdminOrdenesView.as_view()),
+    path("admin/ordenes/<uuid:orden_id>", AdminOrdenDetalleView.as_view()),
+    path("admin/ordenes/<uuid:orden_id>/revision", AdminOrdenRevisionView.as_view()),
     path("carrito", CarritoView.as_view()),
     path("carrito/calcular", CarritoCalcularView.as_view()),
     path("carrito/combinar", CombinarCarritoView.as_view()),

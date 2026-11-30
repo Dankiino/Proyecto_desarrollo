@@ -301,6 +301,7 @@ Para ejecutar las pruebas de conciliación:
 python manage.py test ordenes.test_conciliacion
 ```
 
+
 ## Correos de confirmación de compra
 
 Cuando una compra pasa a `CONFIRMADA` (pago `APROBADO` verificado por Comercio
@@ -366,3 +367,22 @@ python manage.py reintentar_notificaciones --incluir-fallidas
    from ordenes.notificaciones import enviar_confirmacion_compra
    enviar_confirmacion_compra("<uuid-de-orden-confirmada>")
    ```
+
+## Revisión administrativa de pedidos
+
+Los tres endpoints requieren un JWT de Gesti?n y verifican el rol `ADMIN` y
+estado `ACTIVO` contra el perfil vigente. Aplicar la migración de Comercio
+`0005_revisionadministrativa` antes de habilitar el panel.
+
+- `GET /api/admin/ordenes` devuelve 20 pedidos por página y admite `page`,
+  `estado`, `desde`, `hasta` y `solo_atencion`. Las fechas ISO `YYYY-MM-DD`
+  se aplican de forma inclusiva a la fecha de creación en UTC. Los pedidos
+  con confirmación pendiente, revisión requerida, o pago por verificar o
+  inconsistente se marcan como casos que requieren atención.
+- `GET /api/admin/ordenes/{id}` devuelve el detalle guardado, incluido el ID
+  del cliente, productos, fechas, estado del pago y Última revisión.
+- `POST /api/admin/ordenes/{id}/revision` ejecuta las reglas de conciliación.
+  Puede consultar Webpay y actualizar el pedido o la reserva según su
+  resultado. Cada solicitud deja un registro con administrador, fecha y
+  resultado. Los pedidos ya confirmados registran `SIN_CAMBIOS`. Las respuestas
+  usan campos permitidos y excluyen tokens, credenciales y errores internos.

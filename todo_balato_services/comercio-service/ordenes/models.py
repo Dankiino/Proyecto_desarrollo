@@ -142,3 +142,13 @@ class EjecucionConciliacion(models.Model):
 
     def __str__(self):
         return f"Conciliacion {self.id} -> {self.resultado} (intentos={self.intentos})"
+
+class RevisionAdministrativa(models.Model):
+    administrador_id = models.UUIDField()
+    orden = models.ForeignKey(Orden, related_name="revisiones_administrativas", on_delete=models.CASCADE)
+    resultado = models.CharField(max_length=30, choices=EjecucionConciliacion.RESULTADO_CHOICES)
+    requiere_revision_manual = models.BooleanField(default=False)
+    ejecutado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-ejecutado_en", "-id"]
