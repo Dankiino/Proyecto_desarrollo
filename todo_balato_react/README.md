@@ -51,21 +51,43 @@ no una plantilla Django.
 | Combinar carrito al iniciar sesión | Comercio `POST /api/carrito/combinar` |
 | Guardar o cambiar cantidad | Comercio `PUT /api/carrito/items/<producto_id>` |
 | Quitar producto | Comercio `DELETE /api/carrito/items/<producto_id>` |
-| Consultar carrito guardado | Comercio `GET /api/carrito` (disponible en la API; la pantalla del carrito usa el cálculo de precios y existencias) |
+| Consultar carrito guardado | Comercio `GET /api/carrito` |
 | Crear orden pendiente | Comercio `POST /api/checkout` |
+| Iniciar pago en Webpay | Comercio `POST /api/pagos/iniciar` |
+| Retorno de Webpay (en Comercio) | Comercio `GET/POST /api/pagos/webpay/retorno` (redirige a `/pago/resultado?orden=<orden_id>`) |
 | Consultar estado y resumen de una orden | Comercio `GET /api/ordenes/<orden_id>` (requiere JWT del cliente dueño) |
 | Consultar contenidos y tema público | Gestión `GET /api/contenidos` |
 | Consultar/editar contenidos (admin) | Gestión `GET/PATCH /api/admin/contenidos` |
 | Cambiar tema activo (admin) | Gestión `PUT /api/admin/tema-activo` |
+| Solicitar recuperación de contraseña | Gestión `POST /api/recuperar-password` |
+| Restablecer contraseña | Gestión `POST /api/restablecer-password` |
 
 El registro envía nombre y apellido por separado. Checkout envía el token JWT y
 la cabecera `Idempotency-Key`.
+
+### Flujo de pago con Webpay
+
+```
+Cliente → POST /api/checkout         → Comercio crea orden PENDIENTE_PAGO
+Cliente → POST /api/pagos/iniciar    → Comercio crea transacción en Webpay y devuelve { url, token_ws }
+React   → formulario POST a url con token_ws → Webpay
+Webpay  → pagos/webpay/retorno       → Comercio valida/commit con Webpay y guarda estado real
+Comercio → redirige a /pago/resultado?orden=<orden_id> → React
+React   → GET /api/ordenes/<orden_id> → Muestra estado real guardado por Comercio
+```
+
+**URL de retorno configurada por defecto en Comercio (`FRONTEND_RESULT_URL`):**
+`http://localhost:5173/pago/resultado` (desarrollo local)
+
+Como el JWT en React vive solo en memoria, al volver desde Webpay la página `/pago/resultado`
+permite iniciar sesión ahí mismo para consultar `GET /api/ordenes/<orden_id>` sin asumir nunca
+que el pago fue aprobado.
 
 ### Estado y resumen de la orden
 
 Después de crear una orden, la pantalla muestra su identificador, fecha, total,
 moneda y las líneas con los nombres y precios originales guardados por
-Comercio. El botón **Consultar estado en Comercio** vuelve a pedir
+Comercio. El botón **Actualizar estado** vuelve a pedir
 `GET /api/ordenes/<orden_id>` con el JWT de la sesión y actualiza el resumen.
 El estado de la orden y el del pago se muestran por separado.
 
@@ -78,6 +100,37 @@ deben confundirse con una compra completada.
 La API devuelve el mismo `404 Orden no encontrada` para una orden inexistente
 y para una orden que pertenece a otra cuenta. Esta interfaz consulta la orden
 actual; no implementa historial paginado.
+
+## Recuperación y restablecimiento de contraseña
+
+- En la pantalla de inicio de sesión, selecciona **¿Olvidaste tu contraseña?**,
+  ingresa el correo y React envía `POST /api/recuperar-password` con
+  `{ "correo": "..." }`. Gestión devuelve el mismo mensaje tanto para correos
+  registrados como no registrados; la interfaz muestra ese mensaje genérico.
+- El enlace recibido abre `/restablecer-password?token=...`. La pantalla solicita
+  y confirma la nueva contraseña antes de enviar
+  `POST /api/restablecer-password` con `{ "token": "...", "password": "..." }`.
+  Si no coinciden, no se hace la solicitud. Los errores de contraseña y de
+  enlace se muestran para corregirlos; si el enlace falta, venció o ya se usó,
+  se puede solicitar otro desde esa misma pantalla.
+- Tras un cambio correcto, se quita el token de la barra de direcciones y se
+  ofrece volver directamente a **Iniciar sesión**.
+
+### Pasos de prueba
+
+1. En **¿Olvidaste tu contraseña?**, probar un correo registrado y otro que no
+   exista. Ambos deben mostrar el mismo texto genérico; solo el registrado
+   recibirá el correo.
+2. Abrir el enlace de correo y enviar contraseñas distintas: debe mostrarse un
+   error y no enviarse la solicitud de restablecimiento.
+3. Enviar una contraseña débil: Gestión debe devolver el error de validación y
+   el formulario debe permitir reintentar con el mismo enlace.
+4. Enviar una contraseña válida: debe mostrarse la confirmación, desaparecer el
+   token de la URL y estar disponible el acceso a iniciar sesión.
+5. Reutilizar el enlace o probar uno vencido/alterado, y también abrir
+   `/restablecer-password` sin `token`: debe mostrarse el error y habilitarse
+   la solicitud de un enlace nuevo.
+6. Desde `todo_balato_react`, ejecutar `npm run lint` y `npm run build`.
 
 ## Carrito guardado y carrito anónimo
 
@@ -192,6 +245,58 @@ npm ci
 npm run dev -- --strictPort
 ```
 
+## Probar el flujo de pago con Webpay (DEA-49)
+
+### Requisitos previos
+
+- DEA-47 (validación de carrito y creación de órdenes) debe estar desplegado en Comercio.
+- DEA-48 (integración Webpay en Comercio) debe estar desplegado y con `FRONTEND_RESULT_URL`
+  apuntando a `http://localhost:5173/pago/resultado` (valor por defecto en Comercio).
+- Tarjeta de prueba Webpay Plus: `4051 8856 0044 6623`, CVC `123`, vencimiento cualquier
+  fecha futura, RUT `11.111.111-1`.
+
+### Pasos del flujo feliz
+
+1. Inicia sesión con una cuenta de cliente (rol `CLIENTE`, estado `ACTIVO`).
+2. Agrega productos al carrito y navega a **Carrito de Compras**.
+3. Verifica que no haya problemas (productos sin stock o inactivos).
+4. Haz clic en **Continuar al Pago ➔** → pantalla de checkout.
+5. El resumen muestra el total calculado por Comercio. Si cambió respecto al
+   carrito, aparece un aviso y se pide confirmar el nuevo precio.
+6. Haz clic en **Pagar con Webpay** → React crea la orden (`POST /api/checkout`),
+   inicia el pago (`POST /api/pagos/iniciar`) y envía el formulario POST a Webpay.
+7. En Webpay usa la tarjeta de prueba y completa el pago.
+8. Webpay vuelve a Comercio y Comercio redirige a `/pago/resultado?orden=<id>`.
+9. Inicia sesión si se reinició la memoria y React consulta `GET /api/ordenes/<id>`
+   mostrando el estado real guardado por Comercio (`CONFIRMADA` / `RECHAZADA`, etc.).
+
+### Probar errores y casos alternativos
+
+| Escenario | Cómo simularlo |
+|---|---|
+| **Cancelación en Webpay** | En la pantalla de Webpay, haz clic en "Anular" o "Volver" |
+| **Tiempo agotado** | Deja la pantalla de Webpay abierta sin pagar; espera a que Webpay cierre la sesión |
+| **Pago rechazado** | Usa la tarjeta de prueba con fondos insuficientes (ver docs Transbank) |
+| **Sesión vencida** | Recarga el navegador antes de volver de Webpay; al volver, verás el mensaje de sesión vencida |
+| **Error de conexión** | Apaga el servicio Comercio antes de hacer clic en "Pagar"; el botón muestra el error y no vacía el carrito |
+| **Doble clic / reintento** | El botón queda deshabilitado (`enviando=true`) durante toda la solicitud; la `Idempotency-Key` evita duplicados en Comercio |
+| **Total cambiado** | Modifica el precio de un producto en Comercio entre que el cliente abre el carrito y hace checkout; aparecerá el aviso de precio actualizado |
+
+### Verificar en celular
+
+1. Averigua la IP local del computador (p.ej. `192.168.1.10`).
+2. En `.env.local`, configura las variables `VITE_*_API_URL` con esa IP.
+3. Abre `http://192.168.1.10:5173` en el celular (misma red WiFi).
+4. La URL de retorno en Webpay debe apuntar a `http://192.168.1.10:5173/retorno-webpay`.
+
+### Rutas de la SPA relacionadas con el pago
+
+| Ruta en el navegador | Pantalla |
+|---|---|
+| `/` → navegar a "pago" | Checkout (resumen + botón Pagar con Webpay) |
+| `/pago/resultado?orden=<uuid>` | Retorno desde Comercio tras pasar por Webpay |
+| `/pago/resultado` (sin `orden`) | Retorno sin orden identificable |
+
 ## Administración de contenidos y temas (DEA-35)
 
 - **Ruta de administración:** `/admin` (por ejemplo `http://127.0.0.1:5173/admin`),
@@ -212,3 +317,12 @@ npm run dev -- --strictPort
   debajo de cada campo sin sobrescribir los valores válidos guardados. Para
   comprobar persistencia, guarda un cambio, reinicia Gestión y recarga la página
   pública.
+
+## Pedidos y pagos en el panel administrativo
+
+En el panel, abre **Pedidos** con una cuenta `ADMIN` y `ACTIVO`. La pestaña parte
+mostrando los pedidos que requieren atención. Usa **Alcance** para ver todos,
+y filtra por estado o fecha de creación (límites inclusivos, en UTC).
+**Ver detalle** muestra los datos guardados en Comercio, incluido el ID del cliente.
+**Comprobar pago y pedido** ejecuta la conciliación en Comercio y muestra el resultado por separado. Si el pago ya fue aprobado, el botón indica que comprueba la confirmación del pedido.
+El panel usa `VITE_COMERCIO_API_URL`.

@@ -6,30 +6,37 @@ import { clp } from "../utils/formato";
 const ESTADOS_ORDEN = {
   PENDIENTE_PAGO: {
     nombre: "Pendiente de pago",
+    variante: "pendiente",
     detalle: "La orden está guardada y espera el pago. Todavía no es una compra confirmada.",
   },
   CONFIRMACION_PENDIENTE: {
     nombre: "Confirmación pendiente",
+    variante: "pendiente",
     detalle: "El pago fue aprobado, pero Comercio aún confirma el inventario. La compra no está completada todavía.",
   },
   CONFIRMADA: {
     nombre: "Confirmada",
+    variante: "exito",
     detalle: "Comercio confirmó la orden.",
   },
   RECHAZADA: {
     nombre: "Rechazada",
+    variante: "error",
     detalle: "El pago fue rechazado y la compra no se completó.",
   },
   CANCELADA: {
     nombre: "Cancelada",
+    variante: "advertencia",
     detalle: "La compra fue cancelada y no se completó.",
   },
   VENCIDA: {
     nombre: "Vencida",
+    variante: "advertencia",
     detalle: "La reserva venció y la orden no se completó.",
   },
   REVISION_REQUERIDA: {
     nombre: "En revisión",
+    variante: "advertencia",
     detalle: "Comercio detectó una inconsistencia. La orden requiere revisión y no debe considerarse completada.",
   },
 };
@@ -46,10 +53,14 @@ const ESTADOS_PAGO = {
 export default function CheckoutPage({
   lineas,
   total,
+  totalComercio,
   sesion,
   orden,
   puedePagar,
+  enviando = false,
   onConfirmar,
+  onCancelarCambio,
+  onReintentarPago,
   onConsultarEstado,
   onNavegar,
 }) {
@@ -58,8 +69,13 @@ export default function CheckoutPage({
   const [consultando, setConsultando] = useState(false);
   const [errorConsulta, setErrorConsulta] = useState("");
 
+  const totalMostrado = totalComercio ?? total;
+  const cambioPrecio = totalComercio != null && totalComercio !== total;
+  const enviandoSolicitud = enviando || cargando;
+
   const confirmar = async (evento) => {
     evento.preventDefault();
+    if (enviandoSolicitud) return;
     setError("");
     setCargando(true);
     try {
@@ -76,6 +92,7 @@ export default function CheckoutPage({
       orden.estado === "CONFIRMADA" && orden.estado_pago === "APROBADO";
     const estadoOrden = ESTADOS_ORDEN[orden.estado] || {
       nombre: orden.estado || "Desconocido",
+      variante: "advertencia",
       detalle: "Consulta nuevamente el estado guardado por Comercio.",
     };
     const detalleEstado = orden.estado === "CONFIRMADA" && !compraConfirmada
@@ -96,14 +113,20 @@ export default function CheckoutPage({
 
     return (
       <Card titulo={compraConfirmada ? "Compra confirmada" : "Estado de tu pedido"}>
-        <p>Pedido {orden.id}</p>
-        <p><strong>Estado:</strong> {estadoOrden.nombre}</p>
-        <p>{detalleEstado}</p>
-        <p>
-          <strong>Estado del pago:</strong>{" "}
-          {ESTADOS_PAGO[orden.estado_pago] || orden.estado_pago || "Sin pago iniciado"}
-        </p>
-        <p><strong>Fecha:</strong> {new Date(orden.creada_en).toLocaleString("es-CL")}</p>
+        <div className={`checkout-estado checkout-estado--${estadoOrden.variante}`}>
+          <div>
+            <strong>{estadoOrden.nombre}</strong>
+            <p>{detalleEstado}</p>
+          </div>
+        </div>
+        <dl className="checkout-dl">
+          <dt>Pedido</dt>
+          <dd>{orden.id}</dd>
+          <dt>Estado del pago</dt>
+          <dd>{ESTADOS_PAGO[orden.estado_pago] || orden.estado_pago || "Sin pago iniciado"}</dd>
+          <dt>Fecha</dt>
+          <dd>{new Date(orden.creada_en).toLocaleString("es-CL")}</dd>
+        </dl>
         <h2>Resumen de la orden</h2>
         <ul className="checkout-list">
           {(orden.lineas || []).map((linea) => (
@@ -113,16 +136,33 @@ export default function CheckoutPage({
             </li>
           ))}
         </ul>
-        <p><strong>Total:</strong> {clp(orden.total)} {orden.moneda}</p>
+        <p className="checkout-total-final">
+          <span>Total:</span>
+          <strong className="total-monto">{clp(orden.total)} {orden.moneda}</strong>
+        </p>
         {errorConsulta && <p role="alert">{errorConsulta}</p>}
-        <p className="text-center">
+        <div className="checkout-acciones">
+          {orden.estado === "PENDIENTE_PAGO" && onReintentarPago && (
+            <Button
+              label={enviandoSolicitud ? "Redirigiendo..." : "Pagar con Webpay"}
+              onClick={async () => {
+                setErrorConsulta("");
+                try {
+                  await onReintentarPago();
+                } catch (err) {
+                  setErrorConsulta(err.message);
+                }
+              }}
+              disabled={enviandoSolicitud || !sesion}
+            />
+          )}
           <Button
             label={consultando ? "Consultando..." : "Consultar estado en Comercio"}
             onClick={actualizarEstado}
             disabled={consultando || !sesion}
           />
-        </p>
-        <p className="text-center"><Button label="Seguir comprando" onClick={() => onNavegar("catalogo")} /></p>
+          <Button label="Seguir comprando" onClick={() => onNavegar("catalogo")} />
+        </div>
       </Card>
     );
   }
@@ -148,13 +188,27 @@ export default function CheckoutPage({
           ))}
         </ul>
         <hr className="divider" />
-        <div className="checkout-total">
-          <span>Total del pedido:</span>
-          <span className="total-monto">{clp(total)}</span>
-        </div>
+        {cambioPrecio ? (
+          <div className="checkout-aviso-precio">
+            <p>El precio cambió desde que abriste el carrito. Comercio calculó un nuevo total:</p>
+            <div className="checkout-total">
+              <span>Total anterior:</span>
+              <span className="total-monto-tachado">{clp(total)}</span>
+            </div>
+            <div className="checkout-total">
+              <span>Total actualizado:</span>
+              <span className="total-monto">{clp(totalComercio)}</span>
+            </div>
+          </div>
+        ) : (
+          <div className="checkout-total">
+            <span>Total del pedido:</span>
+            <span className="total-monto">{clp(totalMostrado)}</span>
+          </div>
+        )}
       </Card>
 
-      <Card titulo="2. Confirmar Pedido">
+      <Card titulo="2. Confirmar y Pagar">
         {!sesion ? (
           <>
             <p>Debes iniciar sesión para confirmar el pedido.</p>
@@ -162,11 +216,37 @@ export default function CheckoutPage({
           </>
         ) : (
           <form onSubmit={confirmar} className="auth-form">
-            <p>El pedido quedará pendiente de pago. Esta versión no procesa pagos.</p>
-            {error && <p role="alert">{error}</p>}
-            <Button label={cargando ? "Creando pedido..." : `Crear pedido por ${clp(total)}`}
-              disabled={!puedePagar || cargando}
-              type="submit" />
+            {cambioPrecio ? (
+              <p role="alert" className="checkout-alerta-cambio">
+                El total cambió a <strong>{clp(totalComercio)}</strong>. ¿Deseas continuar con el nuevo precio?
+              </p>
+            ) : (
+              <p>Serás redirigido a Webpay para completar el pago de forma segura.</p>
+            )}
+            {error && !cambioPrecio && <p role="alert">{error}</p>}
+            <Button
+              label={
+                enviandoSolicitud
+                  ? "Procesando..."
+                  : cambioPrecio
+                  ? `Confirmar y pagar ${clp(totalComercio)}`
+                  : `Pagar con Webpay ${clp(totalMostrado)}`
+              }
+              disabled={!puedePagar || enviandoSolicitud}
+              type="submit"
+            />
+            {cambioPrecio && onCancelarCambio && (
+              <button
+                type="button"
+                className="btn-link"
+                onClick={() => {
+                  setError("");
+                  onCancelarCambio();
+                }}
+              >
+                Cancelar
+              </button>
+            )}
           </form>
         )}
       </Card>

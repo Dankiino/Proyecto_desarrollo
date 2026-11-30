@@ -15,6 +15,7 @@ import {
 } from "../services/adminApi";
 import AdminContenidos from "../components/AdminContenidos";
 import AdminUsuarios from "../components/AdminUsuarios";
+import AdminOrdenes from "../components/AdminOrdenes";
 
 const productoVacio = {
     nombre: "",
@@ -575,6 +576,13 @@ export default function AdminPage() {
                     aria-pressed={tipo === "usuarios"}
                 >
                     Usuarios
+                </button>
+                <button
+                    type="button"
+                    onClick={() => cambiarSeccion("ordenes")}
+                    aria-pressed={tipo === "ordenes"}
+                >
+                    Pedidos
                 </button>
             </div>
 
@@ -1153,6 +1161,13 @@ export default function AdminPage() {
                         setError(motivo);
                     }}
                 />
+            ) : tipo === "ordenes" ? (
+                <AdminOrdenes token={token} onAccesoDenegado={(motivo) => {
+                    setSesion(null);
+                    setTipo("productos");
+                    setMensaje("");
+                    setError(motivo);
+                }} />
             ) : tipo === "usuarios" ? (
                 <AdminUsuarios token={token} usuarioActualId={sesion.usuario.id} />
             ) : null}
