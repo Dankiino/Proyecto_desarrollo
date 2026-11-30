@@ -1,4 +1,4 @@
-﻿# React conectado a Django: versión sencilla
+# React conectado a Django: versión sencilla
 
 Esta copia de trabajo mantiene intacta la aplicación original `todo-balato` y la
 copia anterior `todo-balato-integracion`.
@@ -50,12 +50,31 @@ no una plantilla Django.
 | Quitar producto | Comercio `DELETE /api/carrito/items/<producto_id>` |
 | Consultar carrito guardado | Comercio `GET /api/carrito` (disponible en la API; la pantalla del carrito usa el cálculo de precios y existencias) |
 | Crear orden pendiente | Comercio `POST /api/checkout` |
+| Consultar estado y resumen de una orden | Comercio `GET /api/ordenes/<orden_id>` (requiere JWT del cliente dueño) |
 | Consultar contenidos y tema público | Gestión `GET /api/contenidos` |
 | Consultar/editar contenidos (admin) | Gestión `GET/PATCH /api/admin/contenidos` |
 | Cambiar tema activo (admin) | Gestión `PUT /api/admin/tema-activo` |
 
 El registro envía nombre y apellido por separado. Checkout envía el token JWT y
 la cabecera `Idempotency-Key`.
+
+### Estado y resumen de la orden
+
+Después de crear una orden, la pantalla muestra su identificador, fecha, total,
+moneda y las líneas con los nombres y precios originales guardados por
+Comercio. El botón **Consultar estado en Comercio** vuelve a pedir
+`GET /api/ordenes/<orden_id>` con el JWT de la sesión y actualiza el resumen.
+El estado de la orden y el del pago se muestran por separado.
+
+Una orden `PENDIENTE_PAGO` se explica como pendiente, nunca como compra
+completada. Solo se muestra **Compra confirmada** cuando Comercio devuelve
+`CONFIRMADA` y el pago aparece `APROBADO`. Los estados de confirmación pendiente,
+rechazo, cancelación, vencimiento y revisión tienen mensajes que aclaran que no
+deben confundirse con una compra completada.
+
+La API devuelve el mismo `404 Orden no encontrada` para una orden inexistente
+y para una orden que pertenece a otra cuenta. Esta interfaz consulta la orden
+actual; no implementa historial paginado.
 
 ## Carrito guardado y carrito anónimo
 
