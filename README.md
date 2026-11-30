@@ -6,14 +6,14 @@ Plataforma web de comercio electrónico desarrollada para el proyecto de **Solem
 
 ## 1. Equipo y responsabilidades
 
-| Integrante | Rol / Áreas principales |
-|---|---|
-| **Danko Gangas** | Product Owner / Coordinación, contenidos y temas (DEA-35), validaciones e inventario de catálogo (DEA-32), correos de confirmación (DEA-52), pruebas integrales y entrega (DEA-57) |
-| **Fabián Román** | Gestión de usuarios e importación CSV (DEA-53), validación de carrito y órdenes seguras (DEA-47), consulta de órdenes del cliente (DEA-50), recuperación de contraseña en React |
-| **Jean Franco** | Activación de cuentas y recuperación de contraseña en Gestión (DEA-44), integración Webpay Plus en Comercio (DEA-48), pantallas de pago y retorno Webpay en React (DEA-51) |
-| **Benjamín Herrera Garrido** | Ajustes de inventario con historial (DEA-43), cliente HTTP Comercio → Catálogo (DEA-46), pantalla administrativa de pedidos y revisión/conciliación (DEA-54) |
-| **Benjamín Contreras** | Operaciones internas atómicas de reservas en Catálogo (DEA-42), conciliación de reservas vencidas y pagos pendientes (DEA-49) |
-| **José Tomás Veliz Jorquera** | Carrito persistente y combinación al iniciar sesión (DEA-45), integración de Inicio con Catálogo y Gestión (DEA-55), publicación segura y operación en la nube (DEA-56) |
+| Escuadrón | Integrante | Rol | Áreas principales |
+|---|---|---|---|
+| **Escuadrón 1** | **Danko Gangas** | Scrum Master / Encargado de Git | Contenidos y temas (DEA-35), validaciones e inventario de catálogo (DEA-32), correos de confirmación (DEA-52), pruebas integrales y entrega (DEA-57) |
+| **Escuadrón 1** | **Fabián Román** | Desarrollador | Gestión de usuarios e importación CSV (DEA-53), validación de carrito y órdenes seguras (DEA-47), consulta de órdenes del cliente (DEA-50), recuperación de contraseña en React |
+| **Escuadrón 2** | **Jean Montenegro** | Encargado de Backend | Activación de cuentas y recuperación de contraseña en Gestión (DEA-44), integración Webpay Plus en Comercio (DEA-48), pantallas de pago y retorno Webpay en React (DEA-51) |
+| **Escuadrón 2** | **Benjamín Contreras** | Quality Assurance (QA) | Operaciones internas atómicas de reservas en Catálogo (DEA-42), conciliación de reservas vencidas y pagos pendientes (DEA-49) |
+| **Escuadrón 3** | **Benjamín Herrera** | Encargado de Frontend | Ajustes de inventario con historial (DEA-43), cliente HTTP Comercio → Catálogo (DEA-46), pantalla administrativa de pedidos y revisión/conciliación (DEA-54) |
+| **Escuadrón 3** | **José Véliz** | Desarrollador | Carrito persistente y combinación al iniciar sesión (DEA-45), integración de Inicio con Catálogo y Gestión (DEA-55), publicación segura y operación en la nube (DEA-56) |
 
 ---
 
