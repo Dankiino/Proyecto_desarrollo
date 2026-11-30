@@ -17,18 +17,17 @@ export default function WebpayRetornoPage({
   onNavegar,
 }) {
   const [ordenId] = useState(ordenIdInicial);
-  const [consultando, setConsultando] = useState(Boolean(ordenIdInicial && sesion));
   const [error, setError] = useState("");
   const [correo, setCorreo] = useState("");
   const [password, setPassword] = useState("");
   const [iniciando, setIniciando] = useState(false);
 
+  const consultando = Boolean(ordenId && sesion && !error);
+
   useEffect(() => {
     if (!ordenId || !sesion) return;
 
     let vigente = true;
-    setConsultando(true);
-    setError("");
 
     obtenerOrden(ordenId, sesion.access)
       .then((respuesta) => {
@@ -37,7 +36,6 @@ export default function WebpayRetornoPage({
       .catch((err) => {
         if (vigente) {
           setError(err.message || "No se pudo consultar el estado de la orden en Comercio.");
-          setConsultando(false);
         }
       });
 

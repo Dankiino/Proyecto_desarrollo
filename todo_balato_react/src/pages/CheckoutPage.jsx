@@ -50,19 +50,6 @@ const ESTADOS_PAGO = {
   INCONSISTENTE: "Inconsistente",
 };
 
-export function redirigirAWebpay(url, token) {
-  const form = document.createElement("form");
-  form.method = "POST";
-  form.action = url;
-  const input = document.createElement("input");
-  input.type = "hidden";
-  input.name = "token_ws";
-  input.value = token;
-  form.appendChild(input);
-  document.body.appendChild(form);
-  form.submit();
-}
-
 export default function CheckoutPage({
   lineas,
   total,
@@ -72,6 +59,7 @@ export default function CheckoutPage({
   puedePagar,
   enviando = false,
   onConfirmar,
+  onCancelarCambio,
   onReintentarPago,
   onConsultarEstado,
   onNavegar,
@@ -80,7 +68,6 @@ export default function CheckoutPage({
   const [cargando, setCargando] = useState(false);
   const [consultando, setConsultando] = useState(false);
   const [errorConsulta, setErrorConsulta] = useState("");
-  const [confirmandoCambio, setConfirmandoCambio] = useState(false);
 
   const totalMostrado = totalComercio ?? total;
   const cambioPrecio = totalComercio != null && totalComercio !== total;
@@ -89,12 +76,7 @@ export default function CheckoutPage({
   const confirmar = async (evento) => {
     evento.preventDefault();
     if (enviandoSolicitud) return;
-    if (cambioPrecio && !confirmandoCambio) {
-      setConfirmandoCambio(true);
-      return;
-    }
     setError("");
-    setConfirmandoCambio(false);
     setCargando(true);
     try {
       await onConfirmar();
@@ -234,30 +216,33 @@ export default function CheckoutPage({
           </>
         ) : (
           <form onSubmit={confirmar} className="auth-form">
-            {confirmandoCambio ? (
+            {cambioPrecio ? (
               <p role="alert" className="checkout-alerta-cambio">
                 El total cambió a <strong>{clp(totalComercio)}</strong>. ¿Deseas continuar con el nuevo precio?
               </p>
             ) : (
               <p>Serás redirigido a Webpay para completar el pago de forma segura.</p>
             )}
-            {error && <p role="alert">{error}</p>}
+            {error && !cambioPrecio && <p role="alert">{error}</p>}
             <Button
               label={
                 enviandoSolicitud
                   ? "Procesando..."
-                  : confirmandoCambio
+                  : cambioPrecio
                   ? `Confirmar y pagar ${clp(totalComercio)}`
                   : `Pagar con Webpay ${clp(totalMostrado)}`
               }
               disabled={!puedePagar || enviandoSolicitud}
               type="submit"
             />
-            {confirmandoCambio && (
+            {cambioPrecio && onCancelarCambio && (
               <button
                 type="button"
                 className="btn-link"
-                onClick={() => setConfirmandoCambio(false)}
+                onClick={() => {
+                  setError("");
+                  onCancelarCambio();
+                }}
               >
                 Cancelar
               </button>

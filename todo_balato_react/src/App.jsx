@@ -4,8 +4,9 @@ import Footer from "./components/Footer";
 import Home from "./pages/Home";
 import Catalog from "./pages/Catalog";
 import CartPage from "./pages/CartPage";
-import CheckoutPage, { redirigirAWebpay } from "./pages/CheckoutPage";
+import CheckoutPage from "./pages/CheckoutPage";
 import WebpayRetornoPage from "./pages/WebpayRetornoPage";
+import { redirigirAWebpay } from "./utils/webpay";
 import AuthPage from "./pages/AuthPage";
 import ActivateAccountPage from "./pages/ActivateAccountPage";
 import ResetPasswordPage from "./pages/ResetPasswordPage";
@@ -52,6 +53,7 @@ function leerRutaInicial() {
   const params = new URLSearchParams(window.location.search);
   const token = params.get("token") || "";
   if (ruta === "/activar") return { pagina: "activar", token, ordenId: "" };
+  if (ruta === "/restablecer-password") return { pagina: "restablecer-password", token, ordenId: "" };
   if (ruta === "/pago/resultado" || ruta === "/retorno-webpay") {
     return { pagina: "pago-resultado", token: "", ordenId: params.get("orden") || "" };
   }
@@ -69,6 +71,7 @@ export default function App() {
   const [cotizacion, setCotizacion] = useState(null);
   const [errorCarrito, setErrorCarrito] = useState("");
   const [orden, setOrden] = useState(null);
+  const [totalAnterior, setTotalAnterior] = useState(null);
   const [enviandoPago, setEnviandoPago] = useState(false);
   const [contenidos, setContenidos] = useState(null);
   const llaveOrden = useRef(null);
@@ -129,6 +132,7 @@ export default function App() {
     }
     if (destino === "pago" && carrito.length > 0) {
       setOrden(null);
+      setTotalAnterior(null);
     }
     setCategoria(cat);
     setBusqueda("");
@@ -260,12 +264,14 @@ export default function App() {
         respuesta = await crearOrden(items, cotizacion.total, sesion.access, llaveOrden.current);
       } catch (err) {
         if (err.codigo === "precio_cambiado" && err.datos?.error?.carrito) {
+          setTotalAnterior(cotizacion?.total ?? total);
           setCotizacion(err.datos.error.carrito);
           llaveOrden.current = null;
         }
         throw err;
       }
 
+      setTotalAnterior(null);
       setOrden(respuesta.orden);
       llaveOrden.current = null;
 
@@ -378,13 +384,14 @@ export default function App() {
         {pagina === "pago" && (
           <CheckoutPage
             lineas={lineas}
-            total={total}
+            total={totalAnterior ?? total}
             totalComercio={cotizacion?.total ?? null}
             sesion={sesion}
             orden={orden}
             puedePagar={Boolean(cotizacion?.puede_pagar)}
             enviando={enviandoPago}
             onConfirmar={confirmarOrden}
+            onCancelarCambio={() => setTotalAnterior(null)}
             onReintentarPago={reintentarPagoOrden}
             onConsultarEstado={consultarEstadoOrden}
             onNavegar={navegar}

@@ -375,7 +375,7 @@ class CheckoutView(APIView):
                     moneda="CLP",
                     total=Decimal(total),
                     idempotency_key=idempotency_key,
-                    reserva_expira_en=timezone.now() + timedelta(minutes=2),
+                    reserva_expira_en=timezone.now() + timedelta(minutes=15),
                 )
 
                 for linea in lineas:
