@@ -346,6 +346,7 @@ class CheckoutView(APIView):
                 orden = Orden.objects.create(
                     id=orden_id,
                     cliente_id=request.user.id,
+                    cliente_correo=getattr(request.user, "correo", "") or "",
                     estado="PENDIENTE_PAGO",
                     moneda="CLP",
                     total=Decimal(total),

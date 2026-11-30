@@ -4,7 +4,7 @@ import uuid
 from django.db import transaction
 from django.utils import timezone
 
-from . import inventario, webpay
+from . import inventario, notificaciones, webpay
 from .models import Orden, Pago
 
 log = logging.getLogger(__name__)  # nunca se registra el token de Webpay
@@ -81,7 +81,10 @@ def _resolver(pago_id, cancelado):
             _cancelar(pago) if cancelado else _verificar(pago)
         if pago.estado == "APROBADO" and pago.orden.estado == "CONFIRMACION_PENDIENTE":
             _consolidar(pago.orden)
-        return pago.orden
+        orden = pago.orden
+    if orden.estado == "CONFIRMADA":
+        notificaciones.enviar_confirmacion_compra(orden.id)
+    return orden
 
 
 def _verificar(pago):

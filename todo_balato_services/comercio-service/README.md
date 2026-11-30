@@ -280,3 +280,69 @@ Para ejecutar las pruebas de conciliación:
 ```bash
 python manage.py test ordenes.test_conciliacion
 ```
+
+## Correos de confirmación de compra
+
+Cuando una compra pasa a `CONFIRMADA` (pago `APROBADO` verificado por Comercio
+contra Webpay y stock consolidado en Catálogo, ya sea en el retorno directo o en
+conciliación tardía), `ordenes/notificaciones.py` registra y envía dos avisos:
+
+- `CONFIRMACION_CLIENTE`: al correo almacenado en `Orden.cliente_correo`.
+- `CONFIRMACION_ADMIN`: al correo configurado en `ADMIN_NOTIFICATION_EMAIL`.
+
+Nunca se envían correos por un retorno del navegador sin verificar, ni en pagos
+rechazados, cancelados, inconsistentes o pendientes de consolidación.
+
+### Configuración por variables de entorno
+
+Por defecto Django imprime los correos en la consola del servidor
+(`django.core.mail.backends.console.EmailBackend`). Para envío SMTP real, define
+en tu `.env` local (nunca en el repositorio):
+
+```env
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=smtp.example.com
+EMAIL_PORT=587
+EMAIL_USE_TLS=True
+EMAIL_TIMEOUT=10
+EMAIL_HOST_USER=usuario-smtp
+EMAIL_HOST_PASSWORD=clave-smtp
+DEFAULT_FROM_EMAIL=Todo Balato <no-reply@todobalato.cl>
+ADMIN_NOTIFICATION_EMAIL=admin@todobalato.cl
+NOTIFICACION_MAX_INTENTOS=3
+```
+
+### Idempotencia, reintentos y seguridad
+
+- `ordenes_notificacion` tiene restricción única por `(orden, tipo)` y bloqueo
+  `select_for_update`, impidiendo avisos duplicados ante eventos o retornos
+  repetidos.
+- Cada aviso registra destinatario, tipo, estado (`PENDIENTE`, `ENVIADO`,
+  `FALLIDO`), número de intentos, fecha de envío (`enviado_en`) y último error.
+- Si el proveedor de correo falla, la orden permanece `CONFIRMADA` y el aviso
+  queda `PENDIENTE` para reintento hasta alcanzar `NOTIFICACION_MAX_INTENTOS`,
+  momento en que pasa a `FALLIDO` para revisión en el admin de Django.
+- Ni el correo ni `ultimo_error` ni los logs contienen contraseñas, datos de
+  tarjeta ni `token_ws` (cualquier secreto en excepciones se redacta).
+
+Para reintentar avisos pendientes (o recuperar fallidos con `--incluir-fallidas`):
+
+```cmd
+python manage.py reintentar_notificaciones
+python manage.py reintentar_notificaciones --incluir-fallidas
+```
+
+### Prueba local
+
+1. Con `EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend`, ejecuta
+   las pruebas automatizadas (envío, proveedor fuera de línea, reintento,
+   agotamiento de intentos, conciliación tardía, privacidad y evento repetido):
+   ```cmd
+   python manage.py test ordenes.test_notificaciones
+   ```
+2. Para ver los correos impresos en consola en local, confirma una orden de
+   prueba o ejecuta desde `python manage.py shell`:
+   ```python
+   from ordenes.notificaciones import enviar_confirmacion_compra
+   enviar_confirmacion_compra("<uuid-de-orden-confirmada>")
+   ```

@@ -3,7 +3,7 @@ import re
 from django.db import transaction
 from django.utils import timezone
 
-from . import inventario, webpay
+from . import inventario, notificaciones, webpay
 from .models import EjecucionConciliacion, Orden, Pago
 
 log = logging.getLogger(__name__)
@@ -119,6 +119,13 @@ def _consultar_y_evaluar_webpay(orden, pago):
 
 
 def conciliar_orden(orden_id, ahora=None):
+    ejecucion = _conciliar_orden_tx(orden_id, ahora=ahora)
+    if ejecucion and ejecucion.resultado == "CONFIRMADA_TARDIA":
+        notificaciones.enviar_confirmacion_compra(orden_id)
+    return ejecucion
+
+
+def _conciliar_orden_tx(orden_id, ahora=None):
     referencia_tiempo = ahora or timezone.now()
 
     with transaction.atomic():
