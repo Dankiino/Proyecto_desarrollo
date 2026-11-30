@@ -126,7 +126,7 @@ export default function Contacto({ contenidos }) {
     "introduccion",
     "¿Tienes alguna consulta sobre tus compras o nuestros productos? Escríbenos y te responderemos a la brevedad."
   );
-  const correoContacto = campo(contenidos, "correo", "contacto@todobalato.cl");
+  const correoContacto = campo(contenidos, "correo", "todobalato.info@gmail.com");
   const telefonoContacto = campo(contenidos, "telefono", "+56 2 2890 4310");
   const horarioContacto = campo(
     contenidos,
