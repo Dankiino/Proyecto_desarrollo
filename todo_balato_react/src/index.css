@@ -258,6 +258,8 @@ button { font-family: inherit; cursor: pointer; }
 .btn-sm { padding: 4px 12px; }
 .cantidad { display: inline-flex; align-items: center; gap: 10px; }
 .auth-toggle { margin-top: 14px; }
+.auth-links { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 14px; }
+.auth-mensaje { color: #15803d; font-weight: 600; }
 .cart-footer h3 { margin: 0; }
 .contenido [role="alert"] { color: #800000; }
 
@@ -1693,11 +1695,13 @@ button { font-family: inherit; cursor: pointer; }
 :root[data-tema="balato-oscuro"] .quienes-valor h3,
 :root[data-tema="balato-oscuro"] .contacto-encabezado h1,
 :root[data-tema="balato-oscuro"] .contacto-info h2,
-:root[data-tema="balato-oscuro"] .contacto-datos a {
+:root[data-tema="balato-oscuro"] .contacto-datos a,
+:root[data-tema="balato-oscuro"] .btn-link {
     color: var(--tema-acento);
 }
 
-:root[data-tema="balato-oscuro"] .producto-disponible {
+:root[data-tema="balato-oscuro"] .producto-disponible,
+:root[data-tema="balato-oscuro"] .auth-mensaje {
     color: #4ADE80;
 }
 

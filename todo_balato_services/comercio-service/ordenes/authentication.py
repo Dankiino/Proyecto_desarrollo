@@ -17,6 +17,7 @@ class UsuarioRemoto:
         self.id = datos["id"]
         self.rol = datos["rol"]
         self.estado = datos["estado"]
+        self.correo = datos.get("correo", "")
         self.is_authenticated = True
 
     def __str__(self):

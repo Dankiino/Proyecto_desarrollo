@@ -9,10 +9,12 @@ const gestionUrl = import.meta.env?.VITE_GESTION_API_URL || "http://127.0.0.1:80
 const comercioUrl = import.meta.env?.VITE_COMERCIO_API_URL || "http://127.0.0.1:8001/api";
 const catalogoUrl = import.meta.env?.VITE_CATALOGO_API_URL || "http://127.0.0.1:8002/api";
 
-async function obtener(url, mensajeError, servicio = "El servicio") {
+async function obtener(url, mensajeError, token, servicio = "El servicio") {
   let respuesta;
   try {
-    respuesta = await fetch(url);
+    respuesta = await fetch(url, token
+      ? { headers: { Authorization: `Bearer ${token}` } }
+      : undefined);
   } catch {
     throw new Error(mensajeError);
   }
@@ -67,7 +69,24 @@ async function enviar(url, datos, token, idempotencyKey, metodo = "POST") {
   return resultado;
 }
 
+const activacionesPorToken = new Map();
+
 export const registro = (datos) => enviar(`${gestionUrl}/registro`, datos);
+export const activarCuenta = (token) => {
+  if (!activacionesPorToken.has(token)) {
+    activacionesPorToken.set(token, enviar(`${gestionUrl}/activar`, { token }));
+  }
+  return activacionesPorToken.get(token);
+};
+export const reenviarActivacion = (correo) => enviar(`${gestionUrl}/activar/reenviar`, { correo });
+export const solicitarRecuperacionPassword = (correo) => enviar(
+  `${gestionUrl}/recuperar-password`,
+  { correo },
+);
+export const restablecerPassword = (token, password) => enviar(
+  `${gestionUrl}/restablecer-password`,
+  { token, password },
+);
 export const login = (datos) => enviar(`${gestionUrl}/login`, datos);
 export const miUsuario = async (token) => {
   let respuesta;
@@ -94,6 +113,11 @@ export const crearOrden = (items, total, token, idempotencyKey) => enviar(
   { items, total_esperado: total },
   token,
   idempotencyKey,
+);
+export const obtenerOrden = (ordenId, token) => obtener(
+  `${comercioUrl}/ordenes/${encodeURIComponent(ordenId)}`,
+  "No se pudo consultar el estado de la orden.",
+  token,
 );
 
 export const combinarCarrito = (items, token) => enviar(
@@ -128,6 +152,7 @@ export const obtenerCategoriasCatalogo = async () => {
   return obtener(
     `${catalogoUrl}/categorias`,
     "No se pudieron cargar las categorías del catálogo.",
+    undefined,
     "Catálogo",
   );
 };
@@ -157,6 +182,7 @@ export const listarProductosCatalogo = async ({ page = 1, pageSize = 20, disponi
   return obtener(
     `${catalogoUrl}/productos?${params.toString()}`,
     "No se pudieron cargar los productos del catálogo.",
+    undefined,
     "Catálogo",
   );
 };
@@ -180,6 +206,7 @@ export const obtenerProductoCatalogo = async (productoId) => {
   return obtener(
     `${catalogoUrl}/productos/${encodeURIComponent(productoId)}`,
     "No se pudo cargar el producto.",
+    undefined,
     "Catálogo",
   );
 };

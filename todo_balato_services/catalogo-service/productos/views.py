@@ -523,7 +523,9 @@ class AdminProductoDetalleView(APIView):
         campos_editables = {
             "nombre",
             "descripcion",
+            "precio",
             "categoria_id",
+            "imagenes",
             "activo",
         }
 

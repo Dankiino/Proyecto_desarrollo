@@ -123,7 +123,6 @@ STATIC_URL = 'static/'
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
-
 _EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 _EMAIL_OPCIONES = {}
 if _EMAIL_BACKEND.endswith("smtp.EmailBackend"):
@@ -137,6 +136,8 @@ if _EMAIL_BACKEND.endswith("smtp.EmailBackend"):
     }
 MAILERS = {"default": {"BACKEND": _EMAIL_BACKEND, "OPTIONS": _EMAIL_OPCIONES}}
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "Todo Balato <no-reply@todobalato.local>")
+ADMIN_NOTIFICATION_EMAIL = os.getenv("ADMIN_NOTIFICATION_EMAIL", "admin@todobalato.local").strip()
+NOTIFICACION_MAX_INTENTOS = max(1, int(os.getenv("NOTIFICACION_MAX_INTENTOS", "3")))
 
 from datetime import timedelta
 

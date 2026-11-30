@@ -94,6 +94,30 @@ def _conflicto_idempotencia():
     )
 
 
+def _serializar_orden(orden):
+    pago = getattr(orden, "pago", None)
+    return {
+        "orden": {
+            "id": str(orden.id),
+            "estado": orden.estado,
+            "estado_pago": pago.estado if pago else None,
+            "moneda": orden.moneda,
+            "lineas": [
+                {
+                    "producto_id": linea.producto_id,
+                    "nombre": linea.nombre_producto,
+                    "precio_unitario": int(linea.precio_unitario),
+                    "cantidad": linea.cantidad,
+                    "subtotal": int(linea.subtotal),
+                }
+                for linea in orden.lineas.all()
+            ],
+            "total": int(orden.total),
+            "creada_en": orden.creado_en.isoformat(),
+        },
+    }
+
+
 def calcular_lineas(items):
     lineas = []
     total = 0
@@ -346,6 +370,7 @@ class CheckoutView(APIView):
                 orden = Orden.objects.create(
                     id=orden_id,
                     cliente_id=request.user.id,
+                    cliente_correo=getattr(request.user, "correo", "") or "",
                     estado="PENDIENTE_PAGO",
                     moneda="CLP",
                     total=Decimal(total),
@@ -388,22 +413,28 @@ class CheckoutView(APIView):
             )
 
     def _serializar_orden(self, orden):
-        return {
-            "orden": {
-                "id": str(orden.id),
-                "estado": orden.estado,
-                "moneda": orden.moneda,
-                "lineas": [
-                    {
-                        "producto_id": l.producto_id,
-                        "nombre": l.nombre_producto,
-                        "precio_unitario": int(l.precio_unitario),
-                        "cantidad": l.cantidad,
-                        "subtotal": int(l.subtotal),
+        return _serializar_orden(orden)
+
+
+class ConsultarOrdenView(APIView):
+    permission_classes = [EsClienteActivo]
+
+    def get(self, request, orden_id):
+        orden = (
+            Orden.objects.filter(id=orden_id, cliente_id=request.user.id)
+            .select_related("pago")
+            .prefetch_related("lineas")
+            .first()
+        )
+        if orden is None:
+            return Response(
+                {
+                    "error": {
+                        "codigo": "no_encontrada",
+                        "mensaje": "Orden no encontrada.",
                     }
-                    for l in orden.lineas.all()
-                ],
-                "total": int(orden.total),
-                "creada_en": orden.creado_en.isoformat(),
-            },
-        }
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        return Response(_serializar_orden(orden), status=status.HTTP_200_OK)
