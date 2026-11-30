@@ -72,6 +72,7 @@ export default function CheckoutPage({
   puedePagar,
   enviando = false,
   onConfirmar,
+  onReintentarPago,
   onConsultarEstado,
   onNavegar,
 }) {
@@ -159,6 +160,20 @@ export default function CheckoutPage({
         </p>
         {errorConsulta && <p role="alert">{errorConsulta}</p>}
         <div className="checkout-acciones">
+          {orden.estado === "PENDIENTE_PAGO" && onReintentarPago && (
+            <Button
+              label={enviandoSolicitud ? "Redirigiendo..." : "Pagar con Webpay"}
+              onClick={async () => {
+                setErrorConsulta("");
+                try {
+                  await onReintentarPago();
+                } catch (err) {
+                  setErrorConsulta(err.message);
+                }
+              }}
+              disabled={enviandoSolicitud || !sesion}
+            />
+          )}
           <Button
             label={consultando ? "Consultando..." : "Consultar estado en Comercio"}
             onClick={actualizarEstado}

@@ -15,6 +15,7 @@ import {
   combinarCarrito,
   crearOrden,
   guardarCantidad,
+  iniciarPago,
   login,
   logout,
   miUsuario,
@@ -49,16 +50,11 @@ function leerRutaInicial() {
   const ruta = window.location.pathname.replace(/\/+$/, "");
   const params = new URLSearchParams(window.location.search);
   const token = params.get("token") || "";
-  if (ruta === "/activar") return { pagina: "activar", token };
-  if (
-    ruta === "/retorno-webpay" ||
-    params.has("token_ws") ||
-    params.has("TBK_TOKEN") ||
-    params.has("TBK_ORDEN_COMPRA")
-  ) {
-    return { pagina: "retorno-webpay", token: "" };
+  if (ruta === "/activar") return { pagina: "activar", token, ordenId: "" };
+  if (ruta === "/pago/resultado" || ruta === "/retorno-webpay") {
+    return { pagina: "pago-resultado", token: "", ordenId: params.get("orden") || "" };
   }
-  return { pagina: "inicio", token: "" };
+  return { pagina: "inicio", token: "", ordenId: "" };
 }
 
 export default function App() {
@@ -130,6 +126,9 @@ export default function App() {
     if (window.location.pathname !== "/" || window.location.search) {
       window.history.replaceState({}, "", "/");
     }
+    if (destino === "pago" && carrito.length > 0) {
+      setOrden(null);
+    }
     setCategoria(cat);
     setBusqueda("");
     setPagina(destino);
@@ -177,6 +176,7 @@ export default function App() {
   const cambiarCantidad = (id, delta) => {
     setCotizacion(null);
     setErrorCarrito("");
+    setOrden(null);
     if (sesion) {
       guardarEnComercio(id, Math.max(cantidadActual(id) + delta, 0));
       return;
@@ -189,6 +189,7 @@ export default function App() {
   const quitar = (id) => {
     setCotizacion(null);
     setErrorCarrito("");
+    setOrden(null);
     if (sesion) {
       guardarEnComercio(id, 0);
       return;
@@ -218,7 +219,7 @@ export default function App() {
     window.scrollTo(0, 0);
   };
 
-  const iniciarSesion = async (datos) => {
+  const iniciarSesion = async (datos, destino = "carrito") => {
     const tokens = await login(datos);
     const usuario = await miUsuario(tokens.access);
     const anonimo = carrito.map((item) => ({ producto_id: item.id, cantidad: item.cantidad }));
@@ -232,7 +233,7 @@ export default function App() {
     setErrorCarrito("");
     setCarrito(aCarritoReact(guardado.items));
     setSesion({ ...tokens, usuario });
-    setPagina("carrito");
+    if (destino) setPagina(destino);
   };
 
   const crearCuenta = async (datos) => {
@@ -253,16 +254,44 @@ export default function App() {
     try {
       const items = carrito.map((item) => ({ producto_id: item.id, cantidad: item.cantidad }));
       llaveOrden.current ||= crypto.randomUUID();
-      const respuesta = await crearOrden(items, cotizacion.total, sesion.access, llaveOrden.current);
-      if (respuesta.url_pago && respuesta.token_ws) {
-        redirigirAWebpay(respuesta.url_pago, respuesta.token_ws);
-        return;
+      let respuesta;
+      try {
+        respuesta = await crearOrden(items, cotizacion.total, sesion.access, llaveOrden.current);
+      } catch (err) {
+        if (err.codigo === "precio_cambiado" && err.datos?.error?.carrito) {
+          setCotizacion(err.datos.error.carrito);
+          llaveOrden.current = null;
+        }
+        throw err;
       }
+
       setOrden(respuesta.orden);
       llaveOrden.current = null;
+
+      const pago = await iniciarPago(respuesta.orden.id, sesion.access);
+      if (pago?.url && pago?.token_ws) {
+        await Promise.allSettled(carrito.map((item) => quitarDelCarrito(item.id, sesion.access)));
+        setCarrito([]);
+        redirigirAWebpay(pago.url, pago.token_ws);
+        return;
+      }
+
       // El pedido ya se creó: se vacía también el carrito guardado en Comercio.
       await Promise.allSettled(carrito.map((item) => quitarDelCarrito(item.id, sesion.access)));
       setCarrito([]);
+    } finally {
+      setEnviandoPago(false);
+    }
+  };
+
+  const reintentarPagoOrden = async () => {
+    if (!orden?.id || !sesion || enviandoPago) return;
+    setEnviandoPago(true);
+    try {
+      const pago = await iniciarPago(orden.id, sesion.access);
+      if (pago?.url && pago?.token_ws) {
+        redirigirAWebpay(pago.url, pago.token_ws);
+      }
     } finally {
       setEnviandoPago(false);
     }
@@ -273,23 +302,14 @@ export default function App() {
     setOrden(respuesta.orden);
   };
 
-  const recibirResultadoWebpay = (ordenConfirmada, estadoSintetico = null) => {
-    if (ordenConfirmada) {
-      setOrden(ordenConfirmada);
-      setCarrito([]);
-      setCotizacion(null);
-    } else {
-      setOrden({
-        estado: estadoSintetico,
-        estado_pago: null,
-        lineas: [],
-        total: 0,
-        moneda: "CLP",
-        id: "—",
-        creada_en: new Date().toISOString(),
-      });
-    }
+  const recibirResultadoWebpay = (ordenObtenida) => {
+    setOrden(ordenObtenida);
+    setCarrito([]);
+    setCotizacion(null);
     llaveOrden.current = null;
+    if (window.location.pathname !== "/" || window.location.search) {
+      window.history.replaceState({}, "", "/");
+    }
     setPagina("pago");
     window.scrollTo(0, 0);
   };
@@ -364,14 +384,17 @@ export default function App() {
             puedePagar={Boolean(cotizacion?.puede_pagar)}
             enviando={enviandoPago}
             onConfirmar={confirmarOrden}
+            onReintentarPago={reintentarPagoOrden}
             onConsultarEstado={consultarEstadoOrden}
             onNavegar={navegar}
           />
         )}
-        {pagina === "retorno-webpay" && (
+        {pagina === "pago-resultado" && (
           <WebpayRetornoPage
+            ordenIdInicial={rutaInicial.ordenId}
             sesion={sesion}
-            onOrdenConfirmada={recibirResultadoWebpay}
+            onLogin={(datos) => iniciarSesion(datos, null)}
+            onOrdenObtenida={recibirResultadoWebpay}
             onNavegar={navegar}
           />
         )}

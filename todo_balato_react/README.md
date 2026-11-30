@@ -49,8 +49,9 @@ no una plantilla Django.
 | Guardar o cambiar cantidad | Comercio `PUT /api/carrito/items/<producto_id>` |
 | Quitar producto | Comercio `DELETE /api/carrito/items/<producto_id>` |
 | Consultar carrito guardado | Comercio `GET /api/carrito` |
-| Crear orden y obtener token Webpay | Comercio `POST /api/checkout` |
-| Confirmar pago al retornar de Webpay | Comercio `POST /api/pago/confirmar` |
+| Crear orden pendiente | Comercio `POST /api/checkout` |
+| Iniciar pago en Webpay | Comercio `POST /api/pagos/iniciar` |
+| Retorno de Webpay (en Comercio) | Comercio `GET/POST /api/pagos/webpay/retorno` (redirige a `/pago/resultado?orden=<orden_id>`) |
 | Consultar estado y resumen de una orden | Comercio `GET /api/ordenes/<orden_id>` (requiere JWT del cliente dueño) |
 | Consultar contenidos y tema público | Gestión `GET /api/contenidos` |
 | Consultar/editar contenidos (admin) | Gestión `GET/PATCH /api/admin/contenidos` |
@@ -62,30 +63,20 @@ la cabecera `Idempotency-Key`.
 ### Flujo de pago con Webpay
 
 ```
-Cliente → POST /api/checkout  → Comercio crea orden + llama a Webpay
-Comercio devuelve { orden, url_pago, token_ws }
-React → formulario POST a url_pago con token_ws  → Webpay
-Webpay → GET /retorno-webpay?token_ws=<token>   → React
-React → POST /api/pago/confirmar { token_ws }   → Comercio
-Comercio → commit(token_ws) + validar → Webpay
-Comercio devuelve { orden } con estado final
-React muestra el resultado real de Comercio
+Cliente → POST /api/checkout         → Comercio crea orden PENDIENTE_PAGO
+Cliente → POST /api/pagos/iniciar    → Comercio crea transacción en Webpay y devuelve { url, token_ws }
+React   → formulario POST a url con token_ws → Webpay
+Webpay  → pagos/webpay/retorno       → Comercio valida/commit con Webpay y guarda estado real
+Comercio → redirige a /pago/resultado?orden=<orden_id> → React
+React   → GET /api/ordenes/<orden_id> → Muestra estado real guardado por Comercio
 ```
 
-**URL de retorno que debe configurarse en Webpay (panel Transbank):**
-`http://127.0.0.1:5173/retorno-webpay` (desarrollo local)
+**URL de retorno configurada por defecto en Comercio (`FRONTEND_RESULT_URL`):**
+`http://localhost:5173/pago/resultado` (desarrollo local)
 
-React detecta automáticamente el retorno si la URL tiene la ruta
-`/retorno-webpay` **o** si contiene los parámetros `token_ws`, `TBK_TOKEN`
-o `TBK_ORDEN_COMPRA`.
-
-**Escenarios cubiertos en la página de retorno:**
-
-| Parámetro recibido | Significado | Acción React |
-|---|---|---|
-| `token_ws` | Pago completado (aprobado o rechazado) | Llama a `POST /api/pago/confirmar` y muestra el estado real |
-| `TBK_TOKEN` (sin `token_ws`) | Cliente canceló en Webpay | Muestra estado CANCELADA sin llamar a Comercio |
-| Sin `token_ws` ni `TBK_TOKEN` | Tiempo agotado en Webpay | Muestra estado VENCIDA |
+Como el JWT en React vive solo en memoria, al volver desde Webpay la página `/pago/resultado`
+permite iniciar sesión ahí mismo para consultar `GET /api/ordenes/<orden_id>` sin asumir nunca
+que el pago fue aprobado.
 
 ### Estado y resumen de la orden
 
@@ -174,8 +165,8 @@ npm run dev -- --strictPort
 ### Requisitos previos
 
 - DEA-47 (validación de carrito y creación de órdenes) debe estar desplegado en Comercio.
-- DEA-48 (integración Webpay en Comercio) debe estar desplegado y con la URL de retorno
-  configurada como `http://127.0.0.1:5173/retorno-webpay` en el panel de Transbank.
+- DEA-48 (integración Webpay en Comercio) debe estar desplegado y con `FRONTEND_RESULT_URL`
+  apuntando a `http://localhost:5173/pago/resultado` (valor por defecto en Comercio).
 - Tarjeta de prueba Webpay Plus: `4051 8856 0044 6623`, CVC `123`, vencimiento cualquier
   fecha futura, RUT `11.111.111-1`.
 
@@ -187,10 +178,12 @@ npm run dev -- --strictPort
 4. Haz clic en **Continuar al Pago ➔** → pantalla de checkout.
 5. El resumen muestra el total calculado por Comercio. Si cambió respecto al
    carrito, aparece un aviso y se pide confirmar el nuevo precio.
-6. Haz clic en **Pagar con Webpay** → formulario POST a Webpay (redirección automática).
+6. Haz clic en **Pagar con Webpay** → React crea la orden (`POST /api/checkout`),
+   inicia el pago (`POST /api/pagos/iniciar`) y envía el formulario POST a Webpay.
 7. En Webpay usa la tarjeta de prueba y completa el pago.
-8. Webpay redirige a `/retorno-webpay` → React llama a `POST /api/pago/confirmar`.
-9. La pantalla muestra el estado real devuelto por Comercio (CONFIRMADA / RECHAZADA).
+8. Webpay vuelve a Comercio y Comercio redirige a `/pago/resultado?orden=<id>`.
+9. Inicia sesión si se reinició la memoria y React consulta `GET /api/ordenes/<id>`
+   mostrando el estado real guardado por Comercio (`CONFIRMADA` / `RECHAZADA`, etc.).
 
 ### Probar errores y casos alternativos
 
@@ -215,10 +208,9 @@ npm run dev -- --strictPort
 
 | Ruta en el navegador | Pantalla |
 |---|---|
-| `/` → navegar a "pago" | Checkout (resumen + botón Webpay) |
-| `/retorno-webpay?token_ws=…` | Procesando retorno de Webpay |
-| `/retorno-webpay?TBK_TOKEN=…` | Cancelación por el cliente |
-| `/retorno-webpay` (sin params) | Tiempo agotado |
+| `/` → navegar a "pago" | Checkout (resumen + botón Pagar con Webpay) |
+| `/pago/resultado?orden=<uuid>` | Retorno desde Comercio tras pasar por Webpay |
+| `/pago/resultado` (sin `orden`) | Retorno sin orden identificable |
 
 ## Administración de contenidos y temas (DEA-35)
 

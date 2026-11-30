@@ -1,79 +1,126 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Card from "../components/Card";
 import Button from "../components/Button";
+import Field from "../components/Field";
+import { obtenerOrden } from "../services/django";
 
 /**
- * Página que recibe el retorno de Webpay.
- *
- * Webpay redirige de vuelta al sitio con alguno de estos parámetros en la URL:
- *   - token_ws=<token>        → pago completado (aprobado o rechazado)
- *   - TBK_TOKEN=<token>       → el cliente canceló en Webpay
- *   - TBK_ORDEN_COMPRA + TBK_ID_SESION → tiempo agotado en Webpay
- *
- * Esta página llama a Comercio para confirmar el pago y luego redirige
- * al resultado. Nunca asume que el pago fue aprobado solo por el retorno.
+ * Pantalla de resultado al volver de Webpay (/pago/resultado?orden=<id>).
+ * Comercio ya procesó el retorno de Webpay y guardó el estado real en la orden.
+ * Aquí se consulta GET /api/ordenes/<id>; nunca se asume aprobación solo por volver.
  */
-export default function WebpayRetornoPage({ sesion, onOrdenConfirmada, onNavegar }) {
-  const [estado, setEstado] = useState("procesando"); // procesando | error
-  const [mensajeError, setMensajeError] = useState("");
-  const llamadaHecha = useRef(false);
+export default function WebpayRetornoPage({
+  ordenIdInicial,
+  sesion,
+  onLogin,
+  onOrdenObtenida,
+  onNavegar,
+}) {
+  const [ordenId] = useState(ordenIdInicial);
+  const [consultando, setConsultando] = useState(Boolean(ordenIdInicial && sesion));
+  const [error, setError] = useState("");
+  const [correo, setCorreo] = useState("");
+  const [password, setPassword] = useState("");
+  const [iniciando, setIniciando] = useState(false);
 
   useEffect(() => {
-    if (llamadaHecha.current) return;
-    llamadaHecha.current = true;
+    if (!ordenId || !sesion) return;
 
-    const params = new URLSearchParams(window.location.search);
-    const tokenWs = params.get("token_ws");
-    const tbkToken = params.get("TBK_TOKEN");
+    let vigente = true;
+    setConsultando(true);
+    setError("");
 
-    // Limpiar la URL para que no quede el token en el historial.
-    window.history.replaceState({}, "", "/retorno-webpay");
+    obtenerOrden(ordenId, sesion.access)
+      .then((respuesta) => {
+        if (vigente) onOrdenObtenida(respuesta.orden);
+      })
+      .catch((err) => {
+        if (vigente) {
+          setError(err.message || "No se pudo consultar el estado de la orden en Comercio.");
+          setConsultando(false);
+        }
+      });
 
-    // Cancelación explícita del cliente en Webpay.
-    if (tbkToken && !tokenWs) {
-      onOrdenConfirmada(null, "CANCELADA");
-      return;
+    return () => {
+      vigente = false;
+    };
+  }, [ordenId, sesion, onOrdenObtenida]);
+
+  const iniciarYConsultar = async (evento) => {
+    evento.preventDefault();
+    setError("");
+    setIniciando(true);
+    try {
+      await onLogin({ correo, password });
+    } catch (err) {
+      setError(err.message || "No se pudo iniciar sesión.");
+    } finally {
+      setIniciando(false);
     }
+  };
 
-    // Tiempo agotado (Webpay no entrega token_ws).
-    if (!tokenWs) {
-      onOrdenConfirmada(null, "VENCIDA");
-      return;
-    }
-
-    // Confirmar con Comercio usando el token de Webpay.
-    if (!sesion) {
-      setMensajeError("Tu sesión venció mientras estabas en Webpay. Inicia sesión y consulta el estado de tu pedido.");
-      setEstado("error");
-      return;
-    }
-
-    import("../services/django").then(({ confirmarPago }) => {
-      confirmarPago(tokenWs, sesion.access)
-        .then((respuesta) => {
-          onOrdenConfirmada(respuesta.orden);
-        })
-        .catch((error) => {
-          setMensajeError(error.message || "No se pudo confirmar el pago con Comercio.");
-          setEstado("error");
-        });
-    });
-  }, [sesion, onOrdenConfirmada]);
-
-  if (estado === "error") {
+  if (!ordenId) {
     return (
-      <Card titulo="Error al confirmar el pago">
-        <p role="alert">{mensajeError}</p>
+      <Card titulo="Resultado del pago">
+        <p role="alert">
+          No se pudo identificar la orden al volver de Webpay. Revisa si tu compra se completó o vuelve a intentarlo desde el catálogo.
+        </p>
         <p className="text-center">
-          <Button label="Ir al inicio" onClick={() => onNavegar("inicio")} />
+          <Button label="Ir al catálogo" onClick={() => onNavegar("catalogo")} />
+        </p>
+      </Card>
+    );
+  }
+
+  if (!sesion) {
+    return (
+      <Card titulo="Inicia sesión para ver el resultado">
+        <p>
+          Volviste de Webpay (pedido <strong>{ordenId}</strong>). Por seguridad, tu sesión en memoria se reinició al salir del sitio.
+          Inicia sesión para consultar en Comercio el estado real de tu compra.
+        </p>
+        <form onSubmit={iniciarYConsultar} className="auth-form">
+          <Field
+            id="retorno-correo"
+            label="Correo electrónico"
+            type="email"
+            value={correo}
+            onChange={(e) => setCorreo(e.target.value)}
+            required
+          />
+          <Field
+            id="retorno-password"
+            label="Contraseña"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+          {error && <p role="alert">{error}</p>}
+          <Button
+            label={iniciando ? "Ingresando..." : "Iniciar sesión y consultar estado"}
+            disabled={iniciando}
+            type="submit"
+          />
+        </form>
+      </Card>
+    );
+  }
+
+  if (error) {
+    return (
+      <Card titulo="No se pudo consultar el pedido">
+        <p role="alert">{error}</p>
+        <p className="text-center">
+          <Button label="Ir al catálogo" onClick={() => onNavegar("catalogo")} />
         </p>
       </Card>
     );
   }
 
   return (
-    <Card titulo="Procesando tu pago">
-      <p>Estamos confirmando tu pago con Comercio, por favor espera un momento…</p>
+    <Card titulo="Consultando resultado en Comercio">
+      <p>{consultando ? "Verificando el estado real de tu pedido..." : "Cargando..."}</p>
     </Card>
   );
 }

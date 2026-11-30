@@ -56,7 +56,11 @@ async function enviar(url, datos, token, idempotencyKey, metodo = "POST") {
       || resultado?.error?.mensaje
       || Object.values(resultado || {}).flat().join(" ")
       || "No se pudo completar la solicitud.";
-    throw new Error(mensaje);
+    const error = new Error(mensaje);
+    error.status = respuesta.status;
+    error.codigo = resultado?.error?.codigo;
+    error.datos = resultado;
+    throw error;
   }
 
   return resultado;
@@ -104,9 +108,9 @@ export const obtenerOrden = (ordenId, token) => obtener(
   "No se pudo consultar el estado de la orden.",
   token,
 );
-export const confirmarPago = (tokenWs, token) => enviar(
-  `${comercioUrl}/pago/confirmar`,
-  { token_ws: tokenWs },
+export const iniciarPago = (ordenId, token) => enviar(
+  `${comercioUrl}/pagos/iniciar`,
+  { orden_id: ordenId },
   token,
 );
 
