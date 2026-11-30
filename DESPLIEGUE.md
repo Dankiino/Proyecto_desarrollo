@@ -8,14 +8,14 @@ Esta guía documenta dónde se publica cada componente de **Todo Balato**, cómo
 
 | Componente | Carpeta | Plataforma | Dirección pública (HTTPS) |
 |---|---|---|---|
-| Frontend React | `todo_balato_react/` | **Vercel** | `https://<tu-proyecto>.vercel.app` *(completar al crear el proyecto)* |
-| Servicio Gestión (Django) | `todo_balato_services/gestion-service/` | **Render** (`todo-balato-gestion`) | `https://todo-balato-gestion.onrender.com` *(o URL asignada por Render)* |
-| Servicio Catálogo (Django) | `todo_balato_services/catalogo-service/` | **Render** (`todo-balato-catalogo`) | `https://todo-balato-catalogo.onrender.com` *(o URL asignada por Render)* |
-| Servicio Comercio (Django) | `todo_balato_services/comercio-service/` | **Render** (`todo-balato-comercio`) | `https://todo-balato-comercio.onrender.com` *(o URL asignada por Render)* |
-| PostgreSQL (Gestión y Comercio) | — | **Neon** | Privada (`GESTION_DATABASE_URL` / `COMERCIO_DATABASE_URL`, con SSL) |
-| MongoDB (Catálogo) | — | **MongoDB Atlas** | Privada (`CATALOGO_MONGO_URI`, colecciones existentes) |
+| Frontend React | `todo_balato_react/` | **Render Static Site** | `https://proyecto-desarrollo-kn6o.onrender.com` |
+| Servicio Gestión (Django) | `todo_balato_services/gestion-service/` | **Render** (`todo-balato-gestion`) | `https://todo-balato-gestion.onrender.com` |
+| Servicio Catálogo (Django) | `todo_balato_services/catalogo-service/` | **Render** (`todo-balato-catalogo`) | `https://todo-balato-catalogo.onrender.com` |
+| Servicio Comercio (Django) | `todo_balato_services/comercio-service/` | **Render** (`todo-balato-comercio`) | `https://todo-balato-comercio.onrender.com` |
+| PostgreSQL (Gestión y Comercio) | — | **Neon** (`Gestion_Project` / `Comercio_project`) | Privada (`GESTION_DATABASE_URL` / `COMERCIO_DATABASE_URL`, con SSL) |
+| MongoDB (Catálogo) | — | **MongoDB Atlas** (`todobalato`) | Privada (`CATALOGO_MONGO_URI`, colecciones existentes) |
 
-> **Importante:** Al finalizar el despliegue inicial en Vercel y Render, reemplaza las URLs de ejemplo de la tabla por las direcciones definitivas del equipo (sin incluir contraseñas ni tokens).
+> **Nota:** También se conserva `todo_balato_react/vercel.json` por si el equipo decide publicar el frontend en Vercel en el futuro. Ninguna contraseña ni token se incluye en este documento.
 
 ---
 
@@ -25,7 +25,7 @@ Esta guía documenta dónde se publica cada componente de **Todo Balato**, cómo
 - **Modo de depuración desactivado:** `DJANGO_DEBUG=False` en los tres servicios Django (ya es el valor por defecto en `settings.py` y en `render.yaml`).
 - **Dominios y orígenes restringidos:**
   - `DJANGO_ALLOWED_HOSTS` permite únicamente el dominio propio del servicio en Render (sin `*`).
-  - `CORS_ALLOWED_ORIGINS` y `CSRF_TRUSTED_ORIGINS` permiten únicamente la URL HTTPS exacta del frontend en Vercel (por ejemplo `https://<tu-proyecto>.vercel.app`).
+  - `CORS_ALLOWED_ORIGINS` y `CSRF_TRUSTED_ORIGINS` permiten únicamente la URL HTTPS exacta del frontend en Vercel (por ejemplo `https://proyecto-desarrollo-kn6o.onrender.com`).
 - **HTTPS cifrado:** Vercel y Render proveen certificados TLS automáticos. Los 3 servicios Django habilitan `SECURE_PROXY_SSL_HEADER`, `DJANGO_SECURE_SSL_REDIRECT=True`, `SESSION_COOKIE_SECURE=True`, `CSRF_COOKIE_SECURE=True`, `X_FRAME_OPTIONS="DENY"` y `SECURE_CONTENT_TYPE_NOSNIFF=True` cuando `DJANGO_DEBUG=False`.
 - **Comunicación privada Comercio → Catálogo:** se autentica por HTTPS mediante la cabecera `X-Service-Token` con el secreto compartido `CATALOGO_SERVICIO_TOKEN` (verificado con `hmac.compare_digest` en `catalogo-service/productos/servicio_auth.py`).
 
@@ -40,11 +40,11 @@ Esta guía documenta dónde se publica cada componente de **Todo Balato**, cómo
 | `DJANGO_SECURE_SSL_REDIRECT` | `True` | No |
 | `DJANGO_SECRET_KEY` | Generada por Render (aleatoria, >= 50 caracteres) | **Sí** |
 | `DJANGO_ALLOWED_HOSTS` | `todo-balato-gestion.onrender.com` | No |
-| `CORS_ALLOWED_ORIGINS` | `https://<tu-proyecto>.vercel.app` | No |
-| `CSRF_TRUSTED_ORIGINS` | `https://<tu-proyecto>.vercel.app` | No |
+| `CORS_ALLOWED_ORIGINS` | `https://proyecto-desarrollo-kn6o.onrender.com` | No |
+| `CSRF_TRUSTED_ORIGINS` | `https://proyecto-desarrollo-kn6o.onrender.com` | No |
 | `GESTION_DATABASE_URL` | URI PostgreSQL de **Neon** (`postgresql://...?sslmode=require`) | **Sí** |
 | `JWT_SIGNING_KEY` | Clave aleatoria fuerte (**exactamente igual** a la de Comercio) | **Sí** |
-| `FRONTEND_URL` | `https://<tu-proyecto>.vercel.app` | No |
+| `FRONTEND_URL` | `https://proyecto-desarrollo-kn6o.onrender.com` | No |
 | `EMAIL_BACKEND` | `django.core.mail.backends.smtp.EmailBackend` | No |
 | `EMAIL_HOST` | Host SMTP del proveedor elegido | No |
 | `EMAIL_PORT` | `587` | No |
@@ -60,7 +60,7 @@ Esta guía documenta dónde se publica cada componente de **Todo Balato**, cómo
 | `DJANGO_SECURE_SSL_REDIRECT` | `True` | No |
 | `DJANGO_SECRET_KEY` | Generada por Render (distinta a Gestión y Comercio) | **Sí** |
 | `DJANGO_ALLOWED_HOSTS` | `todo-balato-catalogo.onrender.com` | No |
-| `CORS_ALLOWED_ORIGINS` | `https://<tu-proyecto>.vercel.app` | No |
+| `CORS_ALLOWED_ORIGINS` | `https://proyecto-desarrollo-kn6o.onrender.com` | No |
 | `CATALOGO_MONGO_URI` | URI `mongodb+srv://...` de **MongoDB Atlas** | **Sí** |
 | `CATALOGO_DB_NAME` | `catalogo_db` | No |
 | `CATALOGO_RESERVAS_COLLECTION` | `reservas` | No |
@@ -73,8 +73,8 @@ Esta guía documenta dónde se publica cada componente de **Todo Balato**, cómo
 | `DJANGO_SECURE_SSL_REDIRECT` | `True` | No |
 | `DJANGO_SECRET_KEY` | Generada por Render (distinta a Gestión y Catálogo) | **Sí** |
 | `DJANGO_ALLOWED_HOSTS` | `todo-balato-comercio.onrender.com` | No |
-| `CORS_ALLOWED_ORIGINS` | `https://<tu-proyecto>.vercel.app` | No |
-| `CSRF_TRUSTED_ORIGINS` | `https://<tu-proyecto>.vercel.app` | No |
+| `CORS_ALLOWED_ORIGINS` | `https://proyecto-desarrollo-kn6o.onrender.com` | No |
+| `CSRF_TRUSTED_ORIGINS` | `https://proyecto-desarrollo-kn6o.onrender.com` | No |
 | `COMERCIO_DATABASE_URL` | URI PostgreSQL de **Neon** (`postgresql://...?sslmode=require`) | **Sí** |
 | `JWT_SIGNING_KEY` | **Exactamente igual** a la configurada en Gestión | **Sí** |
 | `GESTION_URL` | `https://todo-balato-gestion.onrender.com` | No |
@@ -83,16 +83,18 @@ Esta guía documenta dónde se publica cada componente de **Todo Balato**, cómo
 | `WEBPAY_COMMERCE_CODE` | Código de comercio Webpay **sandbox / integración** | **Sí** |
 | `WEBPAY_API_KEY` | API Key de Webpay **sandbox / integración** | **Sí** |
 | `WEBPAY_RETURN_URL` | `https://todo-balato-comercio.onrender.com/api/pagos/webpay/retorno` | No |
-| `FRONTEND_RESULT_URL` | `https://<tu-proyecto>.vercel.app/pago/resultado` | No |
+| `FRONTEND_RESULT_URL` | `https://proyecto-desarrollo-kn6o.onrender.com/pago/resultado` | No |
 
-### 3.4 Frontend React (`todo_balato_react` en Vercel)
+### 3.4 Frontend React (`todo_balato_react` en Render Static Site)
 > No configurar ningún secreto en React (todo lo `VITE_*` queda público en el navegador).
 
-| Variable | Ejemplo / Valor en producción |
+| Variable | Valor en producción |
 |---|---|
 | `VITE_GESTION_API_URL` | `https://todo-balato-gestion.onrender.com/api` |
 | `VITE_COMERCIO_API_URL` | `https://todo-balato-comercio.onrender.com/api` |
 | `VITE_CATALOGO_API_URL` | `https://todo-balato-catalogo.onrender.com/api` |
+
+Regla de reescritura SPA configurada en **Redirects/Rewrites** del Static Site: `/*` → `/index.html` (`Rewrite`).
 
 ---
 
@@ -112,11 +114,14 @@ Esta guía documenta dónde se publica cada componente de **Todo Balato**, cómo
    - `python manage.py cargar_datos_iniciales` (idempotente: solo inserta contenidos/temas faltantes).
    - `python manage.py createsuperuser` (para crear la cuenta `ADMIN` activa).
 
-### Paso 3 — Desplegar React en Vercel
-1. En Vercel, elige **Add New → Project**, selecciona este repositorio y define **Root Directory:** `todo_balato_react`.
-2. Framework Preset: **Vite** (`npm run build`, Output Directory: `dist`). El archivo [`todo_balato_react/vercel.json`](./todo_balato_react/vercel.json) ya configura las rutas SPA (`/admin`, `/activar`, `/pago/resultado`, etc.) y encabezados de seguridad.
-3. Configura las 3 variables `VITE_*_API_URL` apuntando a las URLs HTTPS de Render y despliega.
-4. Copia la URL HTTPS final de Vercel y asegúrate de dejarla en `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `FRONTEND_URL` y `FRONTEND_RESULT_URL` en Render.
+### Paso 3 — Desplegar React en Render Static Site
+1. En Render, elige **+ New → Static Site**, conecta el repositorio y configura:
+   - **Root Directory:** `todo_balato_react`
+   - **Build Command:** `npm ci && npm run build`
+   - **Publish Directory:** `dist`
+2. Agrega las 3 variables `VITE_*_API_URL` apuntando a las URLs HTTPS de los 3 servicios Django y despliega.
+3. En **Redirects/Rewrites**, agrega la regla `/*` → `/index.html` (`Rewrite`) para que `/admin`, `/activar` y `/pago/resultado` funcionen al recargar.
+4. Copia la URL HTTPS final del frontend (`https://proyecto-desarrollo-kn6o.onrender.com`) y déjala en `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `FRONTEND_URL` y `FRONTEND_RESULT_URL` en los servicios Django de Render.
 
 ---
 
