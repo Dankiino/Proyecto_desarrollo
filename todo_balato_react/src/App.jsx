@@ -49,25 +49,80 @@ function leerCarritoAnonimo() {
 const aCarritoReact = (items) =>
   items.map((item) => ({ id: item.producto_id, cantidad: item.cantidad }));
 
-function leerRutaInicial() {
+const RUTAS_SIMPLES = {
+  "": "inicio",
+  "/": "inicio",
+  "/index.html": "inicio",
+  "/catalogo": "catalogo",
+  "/carrito": "carrito",
+  "/pago": "pago",
+  "/cuenta": "cuenta",
+  "/contacto": "contacto",
+  "/quienes-somos": "quienes-somos",
+};
+
+function leerRutaDesdeUbicacion() {
   const ruta = window.location.pathname.replace(/\/+$/, "");
   const params = new URLSearchParams(window.location.search);
   const token = params.get("token") || "";
-  if (ruta === "" || ruta === "/index.html") return { pagina: "inicio", token: "", ordenId: "" };
-  if (ruta === "/activar") return { pagina: "activar", token, ordenId: "" };
-  if (ruta === "/restablecer-password") return { pagina: "restablecer-password", token, ordenId: "" };
-  if (ruta === "/pago/resultado" || ruta === "/retorno-webpay") {
-    return { pagina: "pago-resultado", token: "", ordenId: params.get("orden") || "" };
+
+  if (ruta in RUTAS_SIMPLES) {
+    const pagina = RUTAS_SIMPLES[ruta];
+    return {
+      pagina,
+      token: "",
+      ordenId: "",
+      productoId: "",
+      categoria: pagina === "catalogo" ? params.get("categoria") || "" : "",
+      busqueda: pagina === "catalogo" ? params.get("buscar") || "" : "",
+    };
   }
-  return { pagina: "no-encontrada", token: "", ordenId: "" };
+  if (ruta.startsWith("/producto/")) {
+    const id = decodeURIComponent(ruta.slice("/producto/".length));
+    if (id && !id.includes("/")) {
+      return { pagina: "producto", token: "", ordenId: "", productoId: id, categoria: "", busqueda: "" };
+    }
+  }
+  if (ruta === "/activar") {
+    return { pagina: "activar", token, ordenId: "", productoId: "", categoria: "", busqueda: "" };
+  }
+  if (ruta === "/restablecer-password") {
+    return { pagina: "restablecer-password", token, ordenId: "", productoId: "", categoria: "", busqueda: "" };
+  }
+  if (ruta === "/pago/resultado" || ruta === "/retorno-webpay") {
+    return { pagina: "pago-resultado", token: "", ordenId: params.get("orden") || "", productoId: "", categoria: "", busqueda: "" };
+  }
+  return { pagina: "no-encontrada", token: "", ordenId: "", productoId: "", categoria: "", busqueda: "" };
+}
+
+function construirUrl(destino, { cat = "", buscar = "", productoId = "" } = {}) {
+  if (destino === "inicio") return "/";
+  if (destino === "catalogo") {
+    const params = new URLSearchParams();
+    if (cat) params.set("categoria", cat);
+    if (buscar) params.set("buscar", buscar);
+    const qs = params.toString();
+    return qs ? `/catalogo?${qs}` : "/catalogo";
+  }
+  if (destino === "producto" && productoId) {
+    return `/producto/${encodeURIComponent(productoId)}`;
+  }
+  return `/${destino}`;
+}
+
+function actualizarHistorial(url, reemplazar = false) {
+  const actual = window.location.pathname + window.location.search;
+  if (actual === url) return;
+  if (reemplazar) window.history.replaceState(null, "", url);
+  else window.history.pushState(null, "", url);
 }
 
 export default function App() {
-  const [rutaInicial] = useState(leerRutaInicial);
+  const [rutaInicial] = useState(leerRutaDesdeUbicacion);
   const [pagina, setPagina] = useState(rutaInicial.pagina);
-  const [productoId, setProductoId] = useState("");
-  const [categoria, setCategoria] = useState("");
-  const [busqueda, setBusqueda] = useState("");
+  const [productoId, setProductoId] = useState(rutaInicial.productoId);
+  const [categoria, setCategoria] = useState(rutaInicial.categoria);
+  const [busqueda, setBusqueda] = useState(rutaInicial.busqueda);
   const [carrito, setCarrito] = useState(leerCarritoAnonimo); // [{ id, cantidad }]
   const [sesion, setSesion] = useState(null);
   const [cotizacion, setCotizacion] = useState(null);
@@ -142,10 +197,22 @@ export default function App() {
     };
   }, [carrito]);
 
+  useEffect(() => {
+    const alCambiarHistorial = () => {
+      const siguiente = leerRutaDesdeUbicacion();
+      setPagina(siguiente.pagina);
+      setProductoId(siguiente.productoId);
+      setCategoria(siguiente.categoria);
+      setBusqueda(siguiente.busqueda);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("popstate", alCambiarHistorial);
+    return () => window.removeEventListener("popstate", alCambiarHistorial);
+  }, []);
+
   const navegar = (destino, cat = "") => {
-    if (window.location.pathname !== "/" || window.location.search) {
-      window.history.replaceState({}, "", "/");
-    }
+    const reemplazar = pagina === "activar" || pagina === "restablecer-password" || pagina === "pago-resultado";
+    actualizarHistorial(construirUrl(destino, { cat }), reemplazar);
     if (destino === "pago" && carrito.length > 0) {
       setOrden(null);
       setTotalAnterior(null);
@@ -157,6 +224,8 @@ export default function App() {
   };
 
   const buscar = (texto) => {
+    const limpio = texto.trim();
+    actualizarHistorial(construirUrl("catalogo", { cat: categoria, buscar: limpio }), pagina === "catalogo");
     setBusqueda(texto);
     setPagina("catalogo");
   };
@@ -235,6 +304,7 @@ export default function App() {
   const cantidadCarrito = carrito.reduce((suma, i) => suma + i.cantidad, 0);
 
   const verProducto = (id) => {
+    actualizarHistorial(construirUrl("producto", { productoId: id }));
     setProductoId(id);
     setPagina("producto");
     window.scrollTo(0, 0);
@@ -258,7 +328,10 @@ export default function App() {
     setErrorCarrito("");
     setCarrito(aCarritoReact(guardado.items));
     setSesion({ ...tokens, usuario });
-    if (destino) setPagina(destino);
+    if (destino) {
+      actualizarHistorial(construirUrl(destino));
+      setPagina(destino);
+    }
   };
 
   const crearCuenta = async (datos) => {
@@ -334,9 +407,7 @@ export default function App() {
     setCarrito([]);
     setCotizacion(null);
     llaveOrden.current = null;
-    if (window.location.pathname !== "/" || window.location.search) {
-      window.history.replaceState({}, "", "/");
-    }
+    actualizarHistorial("/pago", true);
     setPagina("pago");
     window.scrollTo(0, 0);
   };
