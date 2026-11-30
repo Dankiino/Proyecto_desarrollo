@@ -16,6 +16,7 @@ import {
   login,
   logout,
   miUsuario,
+  obtenerOrden,
   quitarDelCarrito,
   registro,
 } from "./services/django";
@@ -234,6 +235,11 @@ export default function App() {
     setCarrito([]);
   };
 
+  const consultarEstadoOrden = async () => {
+    const respuesta = await obtenerOrden(orden.id, sesion.access);
+    setOrden(respuesta.orden);
+  };
+
   return (
     <>
       <Navbar
@@ -302,6 +308,7 @@ export default function App() {
             orden={orden}
             puedePagar={Boolean(cotizacion?.puede_pagar)}
             onConfirmar={confirmarOrden}
+            onConsultarEstado={consultarEstadoOrden}
             onNavegar={navegar}
           />
         )}
