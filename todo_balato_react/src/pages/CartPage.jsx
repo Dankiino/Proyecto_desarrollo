@@ -43,20 +43,20 @@ export default function CartPage({
         </p>
       )}
       <div className="table-responsive">
-        <table className="cart-table">
-          <thead>
-            <tr>
-              <th>Producto</th>
-              <th>Precio</th>
-              <th>Cantidad</th>
-              <th>Subtotal</th>
-              <th><span className="sr-only">Quitar</span></th>
+        <table className="cart-table" role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col">Producto</th>
+              <th scope="col">Precio</th>
+              <th scope="col">Cantidad</th>
+              <th scope="col">Subtotal</th>
+              <th scope="col"><span className="sr-only">Quitar</span></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {lineas.map((l) => (
-              <tr key={l.id}>
-                <td>
+              <tr key={l.id} role="row">
+                <td role="cell" className="cart-producto">
                   {l.nombre || "Producto no disponible"}
                   {l.problema && (
                     <small style={{ display: "block", color: "#8b0000" }}>
@@ -64,8 +64,8 @@ export default function CartPage({
                     </small>
                   )}
                 </td>
-                <td>{l.precio != null ? clp(l.precio) : "—"}</td>
-                <td>
+                <td role="cell" data-etiqueta="Precio">{l.precio != null ? clp(l.precio) : "—"}</td>
+                <td role="cell" data-etiqueta="Cantidad">
                   <div className="cantidad">
                     <button type="button" className="btn btn-secondary btn-sm"
                       aria-label={`Quitar una unidad de ${l.nombre || "producto"}`} onClick={() => onCambiar(l.id, -1)}>−</button>
@@ -74,8 +74,8 @@ export default function CartPage({
                       aria-label={`Agregar una unidad de ${l.nombre || "producto"}`} onClick={() => onCambiar(l.id, 1)}>+</button>
                   </div>
                 </td>
-                <td className="font-bold">{l.problema ? "No disponible" : clp(l.subtotal ?? l.precio * l.cantidad)}</td>
-                <td><button type="button" className="btn-link" onClick={() => onQuitar(l.id)}>Quitar</button></td>
+                <td role="cell" className="font-bold" data-etiqueta="Subtotal">{l.problema ? "No disponible" : clp(l.subtotal ?? l.precio * l.cantidad)}</td>
+                <td role="cell"><button type="button" className="btn-link" onClick={() => onQuitar(l.id)}>Quitar</button></td>
               </tr>
             ))}
           </tbody>

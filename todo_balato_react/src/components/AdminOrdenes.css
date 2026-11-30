@@ -1,4 +1,5 @@
 .pedidos-admin {
+  grid-template-columns: minmax(0, 1fr);
   --pedidos-ink: #222823;
   --pedidos-muted: #585d55;
   --pedidos-line: #deddd4;
@@ -166,4 +167,29 @@
   font-size: .83rem;
   font-weight: 700;
   margin: .25rem 0;
+}
+
+.pedidos-admin .admin-form fieldset {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+  margin-inline: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: .75rem;
+  align-items: end;
+}
+
+.pedidos-admin .admin-form fieldset label {
+  grid-column: auto;
+  min-width: 0;
+}
+
+.pedidos-admin .admin-form fieldset select,
+.pedidos-admin .admin-form fieldset input {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pedidos-admin .admin-form fieldset > button {
+  justify-self: start;
 }
