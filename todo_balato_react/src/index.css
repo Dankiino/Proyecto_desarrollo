@@ -387,9 +387,14 @@ button { font-family: inherit; cursor: pointer; }
   font-size: 13px;
 }
 
+.producto-info .producto-disponible,
+.producto-info .producto-agotado {
+  margin: auto 0 12px;
+}
+
 .producto-boton {
   width: 100%;
-  margin-top: auto;
+  margin-top: 0;
   padding: 12px 8px;
   background: #BE1A19;
   color: white;
@@ -410,7 +415,7 @@ button { font-family: inherit; cursor: pointer; }
 
 .producto-detalle-boton {
   width: 100%;
-  margin-top: auto;
+  margin-top: 0;
 }
 
 .producto-detalle-boton + .producto-boton {
