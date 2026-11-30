@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from "react";
 import ProductCard from "../components/ProductCard";
 import {
@@ -24,7 +23,8 @@ export default function Catalog({
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
 
-  const cargarCatalogo = useCallback(async () => {
+  const cargarCatalogo = useCallback(async (sigueVigente = () => true) => {
+    if (!sigueVigente()) return;
     setCargando(true);
     setError("");
 
@@ -33,24 +33,24 @@ export default function Catalog({
         obtenerCategoriasCatalogo(),
         listarProductosCatalogo({ page: 1, pageSize: 50 }),
       ]);
-
-      setCategorias(
-        Array.isArray(catsData?.results) ? catsData.results : []
-      );
-
-      setProductos(
-        Array.isArray(prodsData?.results) ? prodsData.results : []
-      );
+      if (!sigueVigente()) return;
+      setCategorias(Array.isArray(catsData?.results) ? catsData.results : []);
+      setProductos(Array.isArray(prodsData?.results) ? prodsData.results : []);
     } catch (err) {
+      if (!sigueVigente()) return;
       setError(err?.message || "Error al cargar el catálogo.");
       setProductos([]);
     } finally {
-      setCargando(false);
+      if (sigueVigente()) setCargando(false);
     }
   }, []);
 
   useEffect(() => {
-    cargarCatalogo();
+    let vigente = true;
+    Promise.resolve().then(() => cargarCatalogo(() => vigente));
+    return () => {
+      vigente = false;
+    };
   }, [cargarCatalogo]);
 
   const alternar = (catId) =>
