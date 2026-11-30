@@ -186,8 +186,7 @@ Flujo y reglas (módulo `ordenes/pagos.py`):
 - Antes de crear una nueva transacción Webpay, se verifica que la reserva
   esté activa y coincida con las líneas de la orden. Si la verificación falla,
   responde `503 reserva_no_disponible`.
-- Queda pendiente una prueba integral de compra con Webpay y Catálogo conectados,
-  además de la validación de concurrencia en Catálogo.
+- Queda pendiente la validación de concurrencia sobre una misma reserva en Catálogo.
 
 ### Pruebas
 
@@ -235,14 +234,14 @@ utilizando una base de datos temporal y aislada en MongoDB Atlas:
 Se verificó que Comercio puede funcionar en un entorno virtual
 sin PyMongo ni credenciales de MongoDB.
 
-Las pruebas no incluyeron una compra integral con Webpay conectado
-al inventario real ni operaciones concurrentes sobre una misma reserva.
-
+Estas pruebas no incluyeron operaciones concurrentes sobre una misma reserva.
+La compra integral con Webpay e inventario real se documenta en la sección
+"Compra integral con Catálogo real".
 
 ### Pruebas manuales en sandbox (22-11-2026)
 
-Credenciales de integración de Webpay Plus, tarjeta VISA de prueba y `inventario.py` con los stubs
-reemplazados temporalmente por `return`.
+Credenciales de integración de Webpay Plus y tarjeta VISA de prueba. En esta ronda el inventario
+estaba simulado (`inventario.py` con `return`); la compra con Catálogo real está más abajo.
 
 | Caso | Resultado observado (orden / pago) |
 |---|---|
@@ -256,6 +255,18 @@ reemplazados temporalmente por `return`.
 El caso "Webpay sin respuesta" se cubre además con pruebas automáticas (`test_pagos.py`).
 
 ## Conciliación y recuperación de órdenes (DEA-49)
+
+### Compra integral con Catálogo real (29-11-2026)
+
+Producto `prod_0001`, cantidad 1. Stock inicial: físico 70, reservado 4 (había 4 reservas previas).
+
+| Caso | Orden / pago | Stock físico | Stock reservado |
+|---|---|---|---|
+| Orden creada, sin pagar | `PENDIENTE_PAGO` / `PENDIENTE` | 70 | 5 |
+| Aprobación | `CONFIRMADA` / `APROBADO` | 69 | 4 |
+| Retorno repetido (3 veces) | sin cambios | 69 | 4 |
+| Rechazo | `RECHAZADA` / `RECHAZADO` | sin cambio | vuelve al valor previo |
+| Cancelación | `CANCELADA` / `CANCELADO` | sin cambio | vuelve al valor previo |
 
 ### Cuándo se ejecuta
 - De forma periódica/programada (por ejemplo, cada 5–15 minutos mediante cron o tarea programada) o de forma manual/operativa cuando existan órdenes con `reserva_expira_en` vencido, pagos pendientes o incidentes de disponibilidad de Webpay o Catálogo.
