@@ -282,6 +282,32 @@ button { font-family: inherit; cursor: pointer; }
   }
 }
 
+.aviso-carrito {
+  position: fixed;
+  z-index: 20;
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  inset-block-end: max(16px, env(safe-area-inset-bottom));
+  max-width: calc(100% - 32px);
+  pointer-events: none;
+}
+
+.aviso-carrito p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #205336;
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 4px 16px #0003;
+}
+
+.aviso-carrito p.aviso-carrito-error {
+  background: #8d2525;
+}
+
 /* Checkout */
 .checkout-grid {
   display: grid;

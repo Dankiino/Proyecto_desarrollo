@@ -127,6 +127,7 @@ export default function App() {
   const [sesion, setSesion] = useState(null);
   const [cotizacion, setCotizacion] = useState(null);
   const [errorCarrito, setErrorCarrito] = useState("");
+  const [avisoCarrito, setAvisoCarrito] = useState(null);
   const [orden, setOrden] = useState(null);
   const [totalAnterior, setTotalAnterior] = useState(null);
   const [enviandoPago, setEnviandoPago] = useState(false);
@@ -230,26 +231,35 @@ export default function App() {
     setPagina("catalogo");
   };
 
+  useEffect(() => {
+    if (!avisoCarrito) return;
+    const temporizador = window.setTimeout(() => setAvisoCarrito(null), 4000);
+    return () => window.clearTimeout(temporizador);
+  }, [avisoCarrito]);
+
   const guardarEnComercio = async (id, cantidad) => {
     try {
       const guardado = cantidad > 0
         ? await guardarCantidad(id, cantidad, sesion.access)
         : await quitarDelCarrito(id, sesion.access);
       setCarrito(aCarritoReact(guardado.items));
+      return true;
     } catch (error) {
       setErrorCarrito(error.message);
+      return false;
     }
   };
 
   const cantidadActual = (id) => carrito.find((i) => i.id === id)?.cantidad ?? 0;
 
-  const agregar = (id, producto) => {
+  const agregar = async (id, producto) => {
     setCotizacion(null);
     setErrorCarrito("");
     setOrden(null);
     llaveOrden.current = null;
     if (sesion) {
-      guardarEnComercio(id, cantidadActual(id) + 1);
+      const guardado = await guardarEnComercio(id, cantidadActual(id) + 1);
+      setAvisoCarrito({ exito: guardado });
       return;
     }
     setCarrito((c) =>
@@ -261,6 +271,7 @@ export default function App() {
         ))
         : [...c, { id, cantidad: 1, producto }]
     );
+    setAvisoCarrito({ exito: true });
   };
 
   const cambiarCantidad = (id, delta) => {
@@ -529,6 +540,14 @@ export default function App() {
       </main>
 
       <Footer onNavegar={navegar} />
+      <div className="aviso-carrito" role="status" aria-atomic="true">
+        {avisoCarrito && (
+          <p className={avisoCarrito.exito ? undefined : "aviso-carrito-error"}>
+            <span aria-hidden="true">{avisoCarrito.exito ? "✓" : "!"}</span>
+            {avisoCarrito.exito ? "Producto añadido al carrito" : "No se pudo añadir el producto al carrito"}
+          </p>
+        )}
+      </div>
     </>
   );
 }
