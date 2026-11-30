@@ -72,6 +72,14 @@ export const activarCuenta = (token) => {
   return activacionesPorToken.get(token);
 };
 export const reenviarActivacion = (correo) => enviar(`${gestionUrl}/activar/reenviar`, { correo });
+export const solicitarRecuperacionPassword = (correo) => enviar(
+  `${gestionUrl}/recuperar-password`,
+  { correo },
+);
+export const restablecerPassword = (token, password) => enviar(
+  `${gestionUrl}/restablecer-password`,
+  { token, password },
+);
 export const login = (datos) => enviar(`${gestionUrl}/login`, datos);
 export const miUsuario = async (token) => {
   let respuesta;
