@@ -12,6 +12,8 @@ services:
     startCommand: gunicorn gestion.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60
     healthCheckPath: /api/health
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.2"
       - key: DJANGO_DEBUG
         value: "False"
       - key: DJANGO_SECURE_SSL_REDIRECT
@@ -55,6 +57,8 @@ services:
     startCommand: gunicorn catalogo.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60
     healthCheckPath: /api/health
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.2"
       - key: DJANGO_DEBUG
         value: "False"
       - key: DJANGO_SECURE_SSL_REDIRECT
@@ -83,6 +87,8 @@ services:
     startCommand: gunicorn comercio.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60
     healthCheckPath: /api/health
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.2"
       - key: DJANGO_DEBUG
         value: "False"
       - key: DJANGO_SECURE_SSL_REDIRECT
