@@ -10,6 +10,7 @@ import { redirigirAWebpay } from "./utils/webpay";
 import AuthPage from "./pages/AuthPage";
 import ActivateAccountPage from "./pages/ActivateAccountPage";
 import ResetPasswordPage from "./pages/ResetPasswordPage";
+import NotFoundPage from "./pages/NotFoundPage";
 import QuienesSomos from "./pages/QuienesSomos";
 import ProductDetail from "./pages/ProductDetail";
 import {
@@ -52,12 +53,13 @@ function leerRutaInicial() {
   const ruta = window.location.pathname.replace(/\/+$/, "");
   const params = new URLSearchParams(window.location.search);
   const token = params.get("token") || "";
+  if (ruta === "" || ruta === "/index.html") return { pagina: "inicio", token: "", ordenId: "" };
   if (ruta === "/activar") return { pagina: "activar", token, ordenId: "" };
   if (ruta === "/restablecer-password") return { pagina: "restablecer-password", token, ordenId: "" };
   if (ruta === "/pago/resultado" || ruta === "/retorno-webpay") {
     return { pagina: "pago-resultado", token: "", ordenId: params.get("orden") || "" };
   }
-  return { pagina: "inicio", token: "", ordenId: "" };
+  return { pagina: "no-encontrada", token: "", ordenId: "" };
 }
 
 export default function App() {
@@ -74,9 +76,6 @@ export default function App() {
   const [totalAnterior, setTotalAnterior] = useState(null);
   const [enviandoPago, setEnviandoPago] = useState(false);
   const [contenidos, setContenidos] = useState(null);
-  const [cargandoContenidos, setCargandoContenidos] = useState(true);
-  const [errorContenidos, setErrorContenidos] = useState("");
-  const [intentoContenidos, setIntentoContenidos] = useState(0);
   const llaveOrden = useRef(null);
 
   useEffect(() => {
@@ -84,29 +83,18 @@ export default function App() {
     obtenerContenidosPublicos()
       .then((datos) => {
         if (!vigente) return;
-        if (!datos || typeof datos !== "object") {
-          setErrorContenidos("Gestión devolvió un formato inválido para los contenidos y el tema.");
-          setContenidos(null);
-          return;
-        }
-        if (datos.tema) aplicarTema(datos.tema);
-        setContenidos(datos.paginas && typeof datos.paginas === "object" ? datos.paginas : {});
-        setErrorContenidos("");
+        if (datos?.tema) aplicarTema(datos.tema);
+        if (datos?.paginas) setContenidos(datos.paginas);
       })
-      .catch((error) => {
-        if (!vigente) return;
-        setErrorContenidos(
-          error?.message || "No se pudieron cargar los contenidos ni el tema desde Gestión.",
-        );
-        setContenidos(null);
-      })
-      .finally(() => {
-        if (vigente) setCargandoContenidos(false);
-      });
+      .catch(() => {});
     return () => {
       vigente = false;
     };
-  }, [intentoContenidos]);
+  }, []);
+
+
+
+
 
   useEffect(() => {
     // Con sesión iniciada el carrito vive en Comercio, no en el navegador.
@@ -241,6 +229,10 @@ export default function App() {
   const iniciarSesion = async (datos, destino = "carrito") => {
     const tokens = await login(datos);
     const usuario = await miUsuario(tokens.access);
+    if (usuario?.rol === "ADMIN") {
+      window.location.assign("/admin");
+      return;
+    }
     const anonimo = carrito.map((item) => ({ producto_id: item.id, cantidad: item.cantidad }));
     const guardado = await combinarCarrito(anonimo, tokens.access);
     try {
@@ -350,13 +342,6 @@ export default function App() {
         {pagina === "inicio" && (
           <Home
             contenidos={contenidos?.inicio}
-            cargandoContenidos={cargandoContenidos}
-            errorContenidos={errorContenidos}
-            onReintentarContenidos={() => {
-              setErrorContenidos("");
-              setCargandoContenidos(true);
-              setIntentoContenidos((actual) => actual + 1);
-            }}
             onNavegar={navegar}
             onAgregar={agregar}
             onVerProducto={verProducto}
@@ -448,6 +433,7 @@ export default function App() {
           />
         )}
         {pagina === "contacto" && <Contacto contenidos={contenidos?.contacto} />}
+        {pagina === "no-encontrada" && <NotFoundPage onNavegar={navegar} />}
       </main>
 
       <Footer onNavegar={navegar} />
