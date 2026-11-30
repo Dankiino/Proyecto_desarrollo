@@ -131,6 +131,7 @@ Se verificó la idempotencia secuencial de las operaciones de creación, confirm
 | DELETE | `/api/carrito/items/<producto_id>` | cliente activo | Quita un producto del carrito guardado |
 | POST | `/api/carrito/combinar` | cliente activo | Combina el carrito anónimo con el carrito guardado de la cuenta |
 | POST | `/api/checkout` | cliente activo | Procesa la solicitud de checkout autenticada |
+| GET | `/api/ordenes/<orden_id>` | cliente activo, dueño de la orden | Consulta estados y resumen guardado de una orden |
 
 El checkout requiere un JWT válido emitido por Gestión y la cabecera
 `Idempotency-Key`. En cada solicitud autenticada, Comercio consulta a Gestión
@@ -156,6 +157,25 @@ para reservar todas las líneas mediante la API interna de Catálogo.
 
 El vencimiento se gestiona desde Comercio mediante el proceso de conciliación.
 Catálogo no libera automáticamente las reservas por tiempo transcurrido.
+
+### Consultar una orden
+
+`GET /api/ordenes/<orden_id>` requiere una sesión de cliente activo. Comercio
+filtra por el identificador de orden y el `cliente_id` autenticado; una orden de
+otra cuenta y un identificador inexistente devuelven el mismo `404`:
+`{"error":{"codigo":"no_encontrada","mensaje":"Orden no encontrada."}}`.
+
+La respuesta contiene el estado de la orden (`estado`), el del pago
+(`estado_pago`, `null` si aún no hay pago), el total, moneda, fecha de creación
+y las líneas con nombre, precio unitario, cantidad y subtotal guardados al
+comprar. No se consulta el catálogo para reconstruir esos valores históricos.
+Estados principales de la orden: `PENDIENTE_PAGO`, `CONFIRMACION_PENDIENTE`,
+`CONFIRMADA`, `RECHAZADA` y `CANCELADA`; también pueden aparecer
+`VENCIDA` o `REVISION_REQUERIDA`. El pago puede estar `PENDIENTE`, `APROBADO`,
+`RECHAZADO`, `CANCELADO`, `POR_VERIFICAR` o `INCONSISTENTE`.
+
+No se implementa un historial/listado de órdenes en esta tarea. La consulta es
+por identificador y solo devuelve órdenes propias.
 
 ## Pago con Webpay Plus (ambiente de prueba)
 
@@ -280,3 +300,69 @@ Para ejecutar las pruebas de conciliación:
 ```bash
 python manage.py test ordenes.test_conciliacion
 ```
+
+## Correos de confirmación de compra
+
+Cuando una compra pasa a `CONFIRMADA` (pago `APROBADO` verificado por Comercio
+contra Webpay y stock consolidado en Catálogo, ya sea en el retorno directo o en
+conciliación tardía), `ordenes/notificaciones.py` registra y envía dos avisos:
+
+- `CONFIRMACION_CLIENTE`: al correo almacenado en `Orden.cliente_correo`.
+- `CONFIRMACION_ADMIN`: al correo configurado en `ADMIN_NOTIFICATION_EMAIL`.
+
+Nunca se envían correos por un retorno del navegador sin verificar, ni en pagos
+rechazados, cancelados, inconsistentes o pendientes de consolidación.
+
+### Configuración por variables de entorno
+
+Por defecto Django imprime los correos en la consola del servidor
+(`django.core.mail.backends.console.EmailBackend`). Para envío SMTP real, define
+en tu `.env` local (nunca en el repositorio):
+
+```env
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=smtp.example.com
+EMAIL_PORT=587
+EMAIL_USE_TLS=True
+EMAIL_TIMEOUT=10
+EMAIL_HOST_USER=usuario-smtp
+EMAIL_HOST_PASSWORD=clave-smtp
+DEFAULT_FROM_EMAIL=Todo Balato <no-reply@todobalato.cl>
+ADMIN_NOTIFICATION_EMAIL=admin@todobalato.cl
+NOTIFICACION_MAX_INTENTOS=3
+```
+
+### Idempotencia, reintentos y seguridad
+
+- `ordenes_notificacion` tiene restricción única por `(orden, tipo)` y bloqueo
+  `select_for_update`, impidiendo avisos duplicados ante eventos o retornos
+  repetidos.
+- Cada aviso registra destinatario, tipo, estado (`PENDIENTE`, `ENVIADO`,
+  `FALLIDO`), número de intentos, fecha de envío (`enviado_en`) y último error.
+- Si el proveedor de correo falla, la orden permanece `CONFIRMADA` y el aviso
+  queda `PENDIENTE` para reintento hasta alcanzar `NOTIFICACION_MAX_INTENTOS`,
+  momento en que pasa a `FALLIDO` para revisión en el admin de Django.
+- Ni el correo ni `ultimo_error` ni los logs contienen contraseñas, datos de
+  tarjeta ni `token_ws` (cualquier secreto en excepciones se redacta).
+
+Para reintentar avisos pendientes (o recuperar fallidos con `--incluir-fallidas`):
+
+```cmd
+python manage.py reintentar_notificaciones
+python manage.py reintentar_notificaciones --incluir-fallidas
+```
+
+### Prueba local
+
+1. Con `EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend`, ejecuta
+   las pruebas automatizadas (envío, proveedor fuera de línea, reintento,
+   agotamiento de intentos, conciliación tardía, privacidad y evento repetido):
+   ```cmd
+   python manage.py test ordenes.test_notificaciones
+   ```
+2. Para ver los correos impresos en consola en local, confirma una orden de
+   prueba o ejecuta desde `python manage.py shell`:
+   ```python
+   from ordenes.notificaciones import enviar_confirmacion_compra
+   enviar_confirmacion_compra("<uuid-de-orden-confirmada>")
+   ```

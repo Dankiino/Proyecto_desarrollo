@@ -1,4 +1,4 @@
-﻿# React conectado a Django: versión sencilla
+# React conectado a Django: versión sencilla
 
 Esta copia de trabajo mantiene intacta la aplicación original `todo-balato` y la
 copia anterior `todo-balato-integracion`.
@@ -50,12 +50,64 @@ no una plantilla Django.
 | Quitar producto | Comercio `DELETE /api/carrito/items/<producto_id>` |
 | Consultar carrito guardado | Comercio `GET /api/carrito` (disponible en la API; la pantalla del carrito usa el cálculo de precios y existencias) |
 | Crear orden pendiente | Comercio `POST /api/checkout` |
+| Consultar estado y resumen de una orden | Comercio `GET /api/ordenes/<orden_id>` (requiere JWT del cliente dueño) |
 | Consultar contenidos y tema público | Gestión `GET /api/contenidos` |
 | Consultar/editar contenidos (admin) | Gestión `GET/PATCH /api/admin/contenidos` |
 | Cambiar tema activo (admin) | Gestión `PUT /api/admin/tema-activo` |
+| Solicitar recuperación de contraseña | Gestión `POST /api/recuperar-password` |
+| Restablecer contraseña | Gestión `POST /api/restablecer-password` |
 
 El registro envía nombre y apellido por separado. Checkout envía el token JWT y
 la cabecera `Idempotency-Key`.
+
+### Estado y resumen de la orden
+
+Después de crear una orden, la pantalla muestra su identificador, fecha, total,
+moneda y las líneas con los nombres y precios originales guardados por
+Comercio. El botón **Consultar estado en Comercio** vuelve a pedir
+`GET /api/ordenes/<orden_id>` con el JWT de la sesión y actualiza el resumen.
+El estado de la orden y el del pago se muestran por separado.
+
+Una orden `PENDIENTE_PAGO` se explica como pendiente, nunca como compra
+completada. Solo se muestra **Compra confirmada** cuando Comercio devuelve
+`CONFIRMADA` y el pago aparece `APROBADO`. Los estados de confirmación pendiente,
+rechazo, cancelación, vencimiento y revisión tienen mensajes que aclaran que no
+deben confundirse con una compra completada.
+
+La API devuelve el mismo `404 Orden no encontrada` para una orden inexistente
+y para una orden que pertenece a otra cuenta. Esta interfaz consulta la orden
+actual; no implementa historial paginado.
+
+## Recuperación y restablecimiento de contraseña
+
+- En la pantalla de inicio de sesión, selecciona **¿Olvidaste tu contraseña?**,
+  ingresa el correo y React envía `POST /api/recuperar-password` con
+  `{ "correo": "..." }`. Gestión devuelve el mismo mensaje tanto para correos
+  registrados como no registrados; la interfaz muestra ese mensaje genérico.
+- El enlace recibido abre `/restablecer-password?token=...`. La pantalla solicita
+  y confirma la nueva contraseña antes de enviar
+  `POST /api/restablecer-password` con `{ "token": "...", "password": "..." }`.
+  Si no coinciden, no se hace la solicitud. Los errores de contraseña y de
+  enlace se muestran para corregirlos; si el enlace falta, venció o ya se usó,
+  se puede solicitar otro desde esa misma pantalla.
+- Tras un cambio correcto, se quita el token de la barra de direcciones y se
+  ofrece volver directamente a **Iniciar sesión**.
+
+### Pasos de prueba
+
+1. En **¿Olvidaste tu contraseña?**, probar un correo registrado y otro que no
+   exista. Ambos deben mostrar el mismo texto genérico; solo el registrado
+   recibirá el correo.
+2. Abrir el enlace de correo y enviar contraseñas distintas: debe mostrarse un
+   error y no enviarse la solicitud de restablecimiento.
+3. Enviar una contraseña débil: Gestión debe devolver el error de validación y
+   el formulario debe permitir reintentar con el mismo enlace.
+4. Enviar una contraseña válida: debe mostrarse la confirmación, desaparecer el
+   token de la URL y estar disponible el acceso a iniciar sesión.
+5. Reutilizar el enlace o probar uno vencido/alterado, y también abrir
+   `/restablecer-password` sin `token`: debe mostrarse el error y habilitarse
+   la solicitud de un enlace nuevo.
+6. Desde `todo_balato_react`, ejecutar `npm run lint` y `npm run build`.
 
 ## Carrito guardado y carrito anónimo
 
