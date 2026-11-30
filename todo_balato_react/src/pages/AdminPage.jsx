@@ -442,6 +442,7 @@ export default function AdminPage() {
                     { url: "", alt: "" },
                 ],
         });
+        window.scrollTo({ top: 0, behavior: "smooth" });
     };
 
 
@@ -453,6 +454,7 @@ export default function AdminPage() {
             nombre: c.nombre,
             orden: String(c.orden ?? 0),
         });
+        window.scrollTo({ top: 0, behavior: "smooth" });
     };
 
     const cerrarInventario = () => {
