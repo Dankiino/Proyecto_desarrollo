@@ -1,5 +1,12 @@
+import {
+  CONTENIDOS_INICIO_MOCK,
+  TEMAS_MOCK,
+  obtenerModoMockInicio,
+  usaMockGestion,
+} from "../data/mockInicio.js";
+
 const GESTION_API =
-  import.meta.env.VITE_GESTION_API_URL || "http://127.0.0.1:8000/api";
+  import.meta.env?.VITE_GESTION_API_URL || "http://127.0.0.1:8000/api";
 
 /** Error con el código HTTP y los errores por campo devueltos por Django. */
 export class ErrorApi extends Error {
@@ -40,7 +47,27 @@ async function solicitar(ruta, { method = "GET", token, datos } = {}) {
 }
 
 /** Contenidos y tema activo que muestran las páginas públicas. */
-export const obtenerContenidosPublicos = () => solicitar("/contenidos");
+export const obtenerContenidosPublicos = async () => {
+  const modo = obtenerModoMockInicio();
+  if (usaMockGestion(modo)) {
+    if (modo === "error" || modo === "error_gestion") {
+      throw new ErrorApi("No se pudieron cargar los contenidos ni el tema desde Gestión.");
+    }
+    if (modo === "vacio") {
+      return { tema: TEMAS_MOCK["balato-crema"], paginas: { inicio: {} } };
+    }
+    const tema = modo === "tema_oscuro"
+      ? TEMAS_MOCK["balato-oscuro"]
+      : modo === "tema_clasico"
+        ? TEMAS_MOCK["balato-clasico"]
+        : TEMAS_MOCK["balato-crema"];
+    return {
+      tema,
+      paginas: { inicio: CONTENIDOS_INICIO_MOCK },
+    };
+  }
+  return solicitar("/contenidos");
+};
 
 export const obtenerContenidosAdmin = (token) =>
   solicitar("/admin/contenidos", { token });

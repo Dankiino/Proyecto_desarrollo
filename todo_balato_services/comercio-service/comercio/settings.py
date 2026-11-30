@@ -5,21 +5,24 @@ import os
 import dj_database_url
 from dotenv import load_dotenv
 
-load_dotenv()
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
+def _lista_env(nombre, defecto=""):
+    valor = os.getenv(nombre, defecto)
+    return [item.strip() for item in valor.split(",") if item.strip()]
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-hsjrxf1y^gn2euilqyop)ve*+=tpjpsr_@%p=nake(fmmcojr$'
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Configuración segura por variables de entorno (nunca hardcodear secretos).
+SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
+DEBUG = os.getenv("DJANGO_DEBUG", "False") == "True"
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = _lista_env("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost")
+_render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+if _render_host and _render_host not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(_render_host)
 
 
 # Application definition
@@ -119,6 +122,7 @@ STATIC_URL = 'static/'
 
 
 # Email
+# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 _EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 _EMAIL_OPCIONES = {}
 if _EMAIL_BACKEND.endswith("smtp.EmailBackend"):
@@ -137,7 +141,7 @@ NOTIFICACION_MAX_INTENTOS = max(1, int(os.getenv("NOTIFICACION_MAX_INTENTOS", "3
 
 from datetime import timedelta
 
-# URL base del servicio de Gestión, para verificar el estado vigente de la cuenta
+# URLs y token compartido para comunicación entre servicios (solo por variables de entorno)
 GESTION_URL = os.getenv("GESTION_URL", "http://127.0.0.1:8000")
 CATALOGO_API_URL = os.getenv("CATALOGO_API_URL", "http://127.0.0.1:8002/api")
 CATALOGO_SERVICIO_TOKEN = os.getenv("CATALOGO_SERVICIO_TOKEN", "")
@@ -154,12 +158,14 @@ REST_FRAMEWORK = {
     ),
 }
 
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:5174",
-    "http://127.0.0.1:5174",
-]
+CORS_ALLOWED_ORIGINS = _lista_env(
+    "CORS_ALLOWED_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174" if DEBUG else "",
+)
+CSRF_TRUSTED_ORIGINS = _lista_env(
+    "CSRF_TRUSTED_ORIGINS",
+    ",".join(o for o in CORS_ALLOWED_ORIGINS if o.startswith("https://")),
+)
 
 from corsheaders.defaults import default_headers
 
@@ -170,3 +176,19 @@ WEBPAY_COMMERCE_CODE = os.getenv("WEBPAY_COMMERCE_CODE")
 WEBPAY_API_KEY = os.getenv("WEBPAY_API_KEY")
 WEBPAY_RETURN_URL = os.getenv("WEBPAY_RETURN_URL")  # URL de este servicio a la que Webpay devuelve al cliente
 FRONTEND_RESULT_URL = os.getenv("FRONTEND_RESULT_URL", "http://localhost:5173/pago/resultado")
+
+# Endurecimiento HTTPS en producción (detrás de proxy TLS como Render)
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+if not DEBUG:
+    SECURE_SSL_REDIRECT = os.getenv("DJANGO_SECURE_SSL_REDIRECT", "False") == "True"
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": os.getenv("DJANGO_LOG_LEVEL", "INFO")},
+}

@@ -17,6 +17,7 @@ El servicio Django independiente de Catálogo (estructura base) está en `catalo
 - [Gestión](./gestion-service/README.md): instalación, configuración y endpoints.
 - [Comercio](./comercio-service/README.md): instalación, configuración y endpoints.
 - [Catálogo](./catalogo-service/README.md): instalación, configuración y ruta de estado (puerto 8002).
+- [Guía de despliegue y operación segura (DEA-56)](../DESPLIEGUE.md): publicación en Render, Vercel, Neon y MongoDB Atlas, variables de entorno, rutas `/api/health`, logs y reinicio.
 
 ## Requisitos
 

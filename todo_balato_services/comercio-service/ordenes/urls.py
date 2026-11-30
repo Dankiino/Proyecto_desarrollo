@@ -2,10 +2,14 @@ from django.urls import path
 from .views import CarritoCalcularView, CheckoutView, ConsultarOrdenView
 from .views_pagos import IniciarPagoView, ReverificarPagoView, retorno_webpay
 from .carrito_views import CarritoView, CombinarCarritoView, ItemCarritoView
+from .health_views import CatalogoInternoHealthView, DbHealthView, HealthView
 
 from .admin_ordenes import AdminOrdenDetalleView, AdminOrdenRevisionView, AdminOrdenesView
 
 urlpatterns = [
+    path("health", HealthView.as_view()),
+    path("health/db", DbHealthView.as_view()),
+    path("health/catalogo", CatalogoInternoHealthView.as_view()),
     path("admin/ordenes", AdminOrdenesView.as_view()),
     path("admin/ordenes/<uuid:orden_id>", AdminOrdenDetalleView.as_view()),
     path("admin/ordenes/<uuid:orden_id>/revision", AdminOrdenRevisionView.as_view()),

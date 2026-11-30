@@ -1,4 +1,5 @@
 from django.urls import path
+from .health_views import DbHealthView, HealthView
 from .views import (
     RegistroView, LoginView, LogoutView, MeView,
     UsuarioListView, UsuarioDetailView, ImportarUsuariosCSVView,
@@ -8,6 +9,8 @@ from .views import (
 )
 
 urlpatterns = [
+    path("health", HealthView.as_view()),
+    path("health/db", DbHealthView.as_view()),
     path("registro", RegistroView.as_view()),
     path("activar", ActivarCuentaView.as_view()),
     path("activar/reenviar", ReenviarActivacionView.as_view()),

@@ -12,6 +12,7 @@ from .views import (
     AdminProductoDetalleView,
     AdminCategoriaDetalleView,
     AdminAjustesInventarioView,
+    InternoHealthView,
     InternoProductosConsultaView,
     InternoReservasView,
     InternoReservaDetalleView,
@@ -49,7 +50,11 @@ urlpatterns = [
         AdminAjustesInventarioView.as_view(),
     ),
 
-    # Rutas internas de servicio (DEA-42)
+    # Rutas internas de servicio (DEA-42 / DEA-56)
+    path(
+        "interno/health",
+        InternoHealthView.as_view(),
+    ),
     path(
         "interno/productos/consulta/",
         InternoProductosConsultaView.as_view(),
