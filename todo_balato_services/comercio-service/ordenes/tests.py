@@ -2,12 +2,13 @@ import uuid
 from unittest.mock import patch
 
 from django.test import TestCase
-from rest_framework.test import APIRequestFactory, force_authenticate
+from django.urls import reverse
+from rest_framework.test import APIClient, APIRequestFactory, force_authenticate
 
 from . import inventario
 from .authentication import UsuarioRemoto
 from .catalogo_client import CatalogoNoDisponibleError
-from .models import DetalleOrden, Orden
+from .models import DetalleOrden, Orden, Pago
 from .views import CheckoutView
 
 
@@ -331,3 +332,132 @@ class CheckoutTests(TestCase):
             orden.reserva_expira_en,
             despues + timedelta(minutes=15),
         )
+
+
+class ConsultarOrdenTests(TestCase):
+    def setUp(self):
+        self.api_client = APIClient()
+        self.cliente = UsuarioRemoto(
+            {"id": str(uuid.uuid4()), "rol": "CLIENTE", "estado": "ACTIVO"}
+        )
+        self.otro_cliente = UsuarioRemoto(
+            {"id": str(uuid.uuid4()), "rol": "CLIENTE", "estado": "ACTIVO"}
+        )
+
+    def crear_orden(self, cliente_id=None, estado="PENDIENTE_PAGO", estado_pago=None):
+        orden = Orden.objects.create(
+            cliente_id=cliente_id or uuid.UUID(str(self.cliente.id)),
+            estado=estado,
+            moneda="CLP",
+            total=12000,
+            idempotency_key=f"consulta-{uuid.uuid4()}",
+        )
+        DetalleOrden.objects.create(
+            orden=orden,
+            producto_id="producto-original",
+            nombre_producto="Nombre al comprar",
+            precio_unitario=6000,
+            cantidad=2,
+            subtotal=12000,
+        )
+        if estado_pago:
+            Pago.objects.create(orden=orden, estado=estado_pago)
+        return orden
+
+    def consultar(self, orden_id, cliente=None):
+        self.api_client.force_authenticate(user=cliente or self.cliente)
+        return self.api_client.get(reverse("consultar-orden", args=[orden_id]))
+
+    def test_cliente_consulta_su_orden_con_snapshot_y_pago(self):
+        orden = self.crear_orden(estado_pago="PENDIENTE")
+
+        respuesta = self.consultar(orden.id)
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(
+            respuesta.data["orden"],
+            {
+                "id": str(orden.id),
+                "estado": "PENDIENTE_PAGO",
+                "estado_pago": "PENDIENTE",
+                "moneda": "CLP",
+                "lineas": [{
+                    "producto_id": "producto-original",
+                    "nombre": "Nombre al comprar",
+                    "precio_unitario": 6000,
+                    "cantidad": 2,
+                    "subtotal": 12000,
+                }],
+                "total": 12000,
+                "creada_en": orden.creado_en.isoformat(),
+            },
+        )
+
+    def test_orden_sin_pago_muestra_estado_pago_vacio(self):
+        orden = self.crear_orden()
+
+        respuesta = self.consultar(orden.id)
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIsNone(respuesta.data["orden"]["estado_pago"])
+
+    def test_orden_ajena_e_inexistente_devuelven_mismo_error(self):
+        ajena = self.crear_orden(
+            cliente_id=uuid.UUID(str(self.otro_cliente.id))
+        )
+
+        respuesta_ajena = self.consultar(ajena.id)
+        respuesta_inexistente = self.consultar(uuid.uuid4())
+
+        self.assertEqual(respuesta_ajena.status_code, 404)
+        self.assertEqual(respuesta_inexistente.status_code, 404)
+        self.assertEqual(respuesta_ajena.data, respuesta_inexistente.data)
+        self.assertEqual(
+            respuesta_ajena.data["error"]["mensaje"],
+            "Orden no encontrada.",
+        )
+
+    def test_solo_cliente_activo_puede_consultar(self):
+        orden = self.crear_orden()
+        admin = UsuarioRemoto(
+            {"id": str(uuid.uuid4()), "rol": "ADMIN", "estado": "ACTIVO"}
+        )
+        bloqueado = UsuarioRemoto(
+            {"id": str(uuid.uuid4()), "rol": "CLIENTE", "estado": "BLOQUEADO"}
+        )
+
+        self.api_client.force_authenticate(user=None)
+        respuesta_sin_sesion = self.api_client.get(
+            reverse("consultar-orden", args=[orden.id])
+        )
+
+        self.assertEqual(respuesta_sin_sesion.status_code, 401)
+        self.assertEqual(self.consultar(orden.id, cliente=admin).status_code, 403)
+        self.assertEqual(self.consultar(orden.id, cliente=bloqueado).status_code, 403)
+
+    def test_devuelve_estados_guardados_de_orden_y_pago(self):
+        casos = [
+            ("PENDIENTE_PAGO", "PENDIENTE"),
+            ("PENDIENTE_PAGO", "POR_VERIFICAR"),
+            ("CONFIRMACION_PENDIENTE", "APROBADO"),
+            ("CONFIRMADA", "APROBADO"),
+            ("RECHAZADA", "RECHAZADO"),
+            ("CANCELADA", "CANCELADO"),
+            ("VENCIDA", "PENDIENTE"),
+            ("REVISION_REQUERIDA", "INCONSISTENTE"),
+        ]
+        for estado_orden, estado_pago in casos:
+            with self.subTest(estado_orden=estado_orden, estado_pago=estado_pago):
+                orden = self.crear_orden(
+                    estado=estado_orden,
+                    estado_pago=estado_pago,
+                )
+
+                respuesta = self.consultar(orden.id)
+
+                self.assertEqual(respuesta.status_code, 200)
+                self.assertEqual(respuesta.data["orden"]["estado"], estado_orden)
+                self.assertEqual(
+                    respuesta.data["orden"]["estado_pago"],
+                    estado_pago,
+                )

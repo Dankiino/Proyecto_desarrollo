@@ -4,8 +4,10 @@ import Footer from "./components/Footer";
 import Home from "./pages/Home";
 import Catalog from "./pages/Catalog";
 import CartPage from "./pages/CartPage";
-import CheckoutPage from "./pages/CheckoutPage";
+import CheckoutPage, { redirigirAWebpay } from "./pages/CheckoutPage";
+import WebpayRetornoPage from "./pages/WebpayRetornoPage";
 import AuthPage from "./pages/AuthPage";
+import ActivateAccountPage from "./pages/ActivateAccountPage";
 import QuienesSomos from "./pages/QuienesSomos";
 import ProductDetail from "./pages/ProductDetail";
 import {
@@ -16,6 +18,7 @@ import {
   login,
   logout,
   miUsuario,
+  obtenerOrden,
   quitarDelCarrito,
   registro,
 } from "./services/django";
@@ -42,8 +45,25 @@ function leerCarritoAnonimo() {
 const aCarritoReact = (items) =>
   items.map((item) => ({ id: item.producto_id, cantidad: item.cantidad }));
 
+function leerRutaInicial() {
+  const ruta = window.location.pathname.replace(/\/+$/, "");
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get("token") || "";
+  if (ruta === "/activar") return { pagina: "activar", token };
+  if (
+    ruta === "/retorno-webpay" ||
+    params.has("token_ws") ||
+    params.has("TBK_TOKEN") ||
+    params.has("TBK_ORDEN_COMPRA")
+  ) {
+    return { pagina: "retorno-webpay", token: "" };
+  }
+  return { pagina: "inicio", token: "" };
+}
+
 export default function App() {
-  const [pagina, setPagina] = useState("inicio");
+  const [rutaInicial] = useState(leerRutaInicial);
+  const [pagina, setPagina] = useState(rutaInicial.pagina);
   const [productoId, setProductoId] = useState("");
   const [categoria, setCategoria] = useState("");
   const [busqueda, setBusqueda] = useState("");
@@ -52,6 +72,7 @@ export default function App() {
   const [cotizacion, setCotizacion] = useState(null);
   const [errorCarrito, setErrorCarrito] = useState("");
   const [orden, setOrden] = useState(null);
+  const [enviandoPago, setEnviandoPago] = useState(false);
   const [contenidos, setContenidos] = useState(null);
   const llaveOrden = useRef(null);
 
@@ -106,6 +127,9 @@ export default function App() {
   }, [carrito]);
 
   const navegar = (destino, cat = "") => {
+    if (window.location.pathname !== "/" || window.location.search) {
+      window.history.replaceState({}, "", "/");
+    }
     setCategoria(cat);
     setBusqueda("");
     setPagina(destino);
@@ -224,14 +248,50 @@ export default function App() {
   };
 
   const confirmarOrden = async () => {
-    const items = carrito.map((item) => ({ producto_id: item.id, cantidad: item.cantidad }));
-    llaveOrden.current ||= crypto.randomUUID();
-    const respuesta = await crearOrden(items, cotizacion.total, sesion.access, llaveOrden.current);
+    if (enviandoPago) return;
+    setEnviandoPago(true);
+    try {
+      const items = carrito.map((item) => ({ producto_id: item.id, cantidad: item.cantidad }));
+      llaveOrden.current ||= crypto.randomUUID();
+      const respuesta = await crearOrden(items, cotizacion.total, sesion.access, llaveOrden.current);
+      if (respuesta.url_pago && respuesta.token_ws) {
+        redirigirAWebpay(respuesta.url_pago, respuesta.token_ws);
+        return;
+      }
+      setOrden(respuesta.orden);
+      llaveOrden.current = null;
+      // El pedido ya se creó: se vacía también el carrito guardado en Comercio.
+      await Promise.allSettled(carrito.map((item) => quitarDelCarrito(item.id, sesion.access)));
+      setCarrito([]);
+    } finally {
+      setEnviandoPago(false);
+    }
+  };
+
+  const consultarEstadoOrden = async () => {
+    const respuesta = await obtenerOrden(orden.id, sesion.access);
     setOrden(respuesta.orden);
+  };
+
+  const recibirResultadoWebpay = (ordenConfirmada, estadoSintetico = null) => {
+    if (ordenConfirmada) {
+      setOrden(ordenConfirmada);
+      setCarrito([]);
+      setCotizacion(null);
+    } else {
+      setOrden({
+        estado: estadoSintetico,
+        estado_pago: null,
+        lineas: [],
+        total: 0,
+        moneda: "CLP",
+        id: "—",
+        creada_en: new Date().toISOString(),
+      });
+    }
     llaveOrden.current = null;
-    // El pedido ya se creó: se vacía también el carrito guardado en Comercio.
-    await Promise.allSettled(carrito.map((item) => quitarDelCarrito(item.id, sesion.access)));
-    setCarrito([]);
+    setPagina("pago");
+    window.scrollTo(0, 0);
   };
 
   return (
@@ -298,10 +358,20 @@ export default function App() {
           <CheckoutPage
             lineas={lineas}
             total={total}
+            totalComercio={cotizacion?.total ?? null}
             sesion={sesion}
             orden={orden}
             puedePagar={Boolean(cotizacion?.puede_pagar)}
+            enviando={enviandoPago}
             onConfirmar={confirmarOrden}
+            onConsultarEstado={consultarEstadoOrden}
+            onNavegar={navegar}
+          />
+        )}
+        {pagina === "retorno-webpay" && (
+          <WebpayRetornoPage
+            sesion={sesion}
+            onOrdenConfirmada={recibirResultadoWebpay}
             onNavegar={navegar}
           />
         )}
@@ -311,6 +381,12 @@ export default function App() {
             onLogin={iniciarSesion}
             onRegistro={crearCuenta}
             onLogout={cerrarSesion}
+          />
+        )}
+        {pagina === "activar" && (
+          <ActivateAccountPage
+            token={rutaInicial.token}
+            onIrACuenta={() => navegar("cuenta")}
           />
         )}
         {pagina === "contacto" && <Contacto contenidos={contenidos?.contacto} />}

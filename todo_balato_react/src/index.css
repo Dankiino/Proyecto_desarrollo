@@ -209,6 +209,8 @@ button { font-family: inherit; cursor: pointer; }
 
 .checkout-list {
   list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
 }
 
 .checkout-list li {
@@ -229,16 +231,122 @@ button { font-family: inherit; cursor: pointer; }
   justify-content: space-between;
   font-size: 1.25rem;
   font-weight: bold;
+  margin-top: 8px;
+}
+
+.checkout-total-final {
+  display: flex;
+  justify-content: space-between;
+  font-size: 1.1rem;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 2px solid var(--color-gris-borde);
 }
 
 .total-monto {
   color: var(--color-rojo-brillante);
 }
 
+.total-monto-tachado {
+  color: #888;
+  text-decoration: line-through;
+  font-size: 1rem;
+}
+
+/* Aviso de precio cambiado */
+.checkout-aviso-precio {
+  background: #fff8e1;
+  border: 1px solid #f7d87e;
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin-bottom: 8px;
+}
+
+.checkout-aviso-precio p {
+  margin: 0 0 10px;
+  font-weight: 600;
+  color: #7a5800;
+}
+
+.checkout-alerta-cambio {
+  background: #fff3cd;
+  border: 1px solid #ffc107;
+  border-radius: 8px;
+  padding: 12px 14px;
+  color: #664d03;
+}
+
+/* Acciones de la vista de orden */
+.checkout-acciones {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+
+/* Estado de la orden (badge con color) */
+.checkout-estado {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  margin-bottom: 20px;
+  border: 1px solid;
+}
+
+.checkout-estado--exito {
+  background: #e8f5e9;
+  border-color: #a5d6a7;
+  color: #1b5e20;
+}
+
+.checkout-estado--error {
+  background: #fce9e7;
+  border-color: #ef9a9a;
+  color: #7f1d1d;
+}
+
+.checkout-estado--pendiente {
+  background: #e3f2fd;
+  border-color: #90caf9;
+  color: #0d3c61;
+}
+
+.checkout-estado--advertencia {
+  background: #fff8e1;
+  border-color: #f7d87e;
+  color: #7a5800;
+}
+
+.checkout-estado p {
+  margin: 4px 0 0;
+}
+
+/* Definición list para datos de la orden */
+.checkout-dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 0 0 20px;
+  font-size: 0.95rem;
+}
+
+.checkout-dl dt {
+  font-weight: 600;
+  color: #555;
+}
+
+.checkout-dl dd {
+  margin: 0;
+}
+
 .card { text-align: left; }
 .btn-sm { padding: 4px 12px; }
 .cantidad { display: inline-flex; align-items: center; gap: 10px; }
 .auth-toggle { margin-top: 14px; }
+.auth-links { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 14px; }
+.auth-mensaje { color: #15803d; font-weight: 600; }
 .cart-footer h3 { margin: 0; }
 .contenido [role="alert"] { color: #800000; }
 
@@ -1657,11 +1765,13 @@ button { font-family: inherit; cursor: pointer; }
 :root[data-tema="balato-oscuro"] .quienes-valor h3,
 :root[data-tema="balato-oscuro"] .contacto-encabezado h1,
 :root[data-tema="balato-oscuro"] .contacto-info h2,
-:root[data-tema="balato-oscuro"] .contacto-datos a {
+:root[data-tema="balato-oscuro"] .contacto-datos a,
+:root[data-tema="balato-oscuro"] .btn-link {
     color: var(--tema-acento);
 }
 
-:root[data-tema="balato-oscuro"] .producto-disponible {
+:root[data-tema="balato-oscuro"] .producto-disponible,
+:root[data-tema="balato-oscuro"] .auth-mensaje {
     color: #4ADE80;
 }
 

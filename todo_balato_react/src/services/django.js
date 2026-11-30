@@ -2,10 +2,12 @@ const gestionUrl = import.meta.env.VITE_GESTION_API_URL || "http://127.0.0.1:800
 const comercioUrl = import.meta.env.VITE_COMERCIO_API_URL || "http://127.0.0.1:8001/api";
 const catalogoUrl = import.meta.env.VITE_CATALOGO_API_URL || "http://127.0.0.1:8002/api";
 
-async function obtener(url, mensajeError) {
+async function obtener(url, mensajeError, token) {
   let respuesta;
   try {
-    respuesta = await fetch(url);
+    respuesta = await fetch(url, token
+      ? { headers: { Authorization: `Bearer ${token}` } }
+      : undefined);
   } catch {
     throw new Error(mensajeError);
   }
@@ -14,7 +16,7 @@ async function obtener(url, mensajeError) {
   try {
     resultado = await respuesta.json();
   } catch {
-    throw new Error("Catálogo devolvió una respuesta que no es JSON válido.");
+    throw new Error("El servicio devolvió una respuesta que no es JSON válido.");
   }
 
   if (!respuesta.ok) {
@@ -60,7 +62,16 @@ async function enviar(url, datos, token, idempotencyKey, metodo = "POST") {
   return resultado;
 }
 
+const activacionesPorToken = new Map();
+
 export const registro = (datos) => enviar(`${gestionUrl}/registro`, datos);
+export const activarCuenta = (token) => {
+  if (!activacionesPorToken.has(token)) {
+    activacionesPorToken.set(token, enviar(`${gestionUrl}/activar`, { token }));
+  }
+  return activacionesPorToken.get(token);
+};
+export const reenviarActivacion = (correo) => enviar(`${gestionUrl}/activar/reenviar`, { correo });
 export const login = (datos) => enviar(`${gestionUrl}/login`, datos);
 export const miUsuario = async (token) => {
   let respuesta;
@@ -87,6 +98,16 @@ export const crearOrden = (items, total, token, idempotencyKey) => enviar(
   { items, total_esperado: total },
   token,
   idempotencyKey,
+);
+export const obtenerOrden = (ordenId, token) => obtener(
+  `${comercioUrl}/ordenes/${encodeURIComponent(ordenId)}`,
+  "No se pudo consultar el estado de la orden.",
+  token,
+);
+export const confirmarPago = (tokenWs, token) => enviar(
+  `${comercioUrl}/pago/confirmar`,
+  { token_ws: tokenWs },
+  token,
 );
 
 export const combinarCarrito = (items, token) => enviar(

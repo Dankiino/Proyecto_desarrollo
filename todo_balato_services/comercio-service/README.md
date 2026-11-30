@@ -131,6 +131,7 @@ Se verificó la idempotencia secuencial de las operaciones de creación, confirm
 | DELETE | `/api/carrito/items/<producto_id>` | cliente activo | Quita un producto del carrito guardado |
 | POST | `/api/carrito/combinar` | cliente activo | Combina el carrito anónimo con el carrito guardado de la cuenta |
 | POST | `/api/checkout` | cliente activo | Procesa la solicitud de checkout autenticada |
+| GET | `/api/ordenes/<orden_id>` | cliente activo, dueño de la orden | Consulta estados y resumen guardado de una orden |
 
 El checkout requiere un JWT válido emitido por Gestión y la cabecera
 `Idempotency-Key`. En cada solicitud autenticada, Comercio consulta a Gestión
@@ -156,6 +157,25 @@ para reservar todas las líneas mediante la API interna de Catálogo.
 
 El vencimiento se gestiona desde Comercio mediante el proceso de conciliación.
 Catálogo no libera automáticamente las reservas por tiempo transcurrido.
+
+### Consultar una orden
+
+`GET /api/ordenes/<orden_id>` requiere una sesión de cliente activo. Comercio
+filtra por el identificador de orden y el `cliente_id` autenticado; una orden de
+otra cuenta y un identificador inexistente devuelven el mismo `404`:
+`{"error":{"codigo":"no_encontrada","mensaje":"Orden no encontrada."}}`.
+
+La respuesta contiene el estado de la orden (`estado`), el del pago
+(`estado_pago`, `null` si aún no hay pago), el total, moneda, fecha de creación
+y las líneas con nombre, precio unitario, cantidad y subtotal guardados al
+comprar. No se consulta el catálogo para reconstruir esos valores históricos.
+Estados principales de la orden: `PENDIENTE_PAGO`, `CONFIRMACION_PENDIENTE`,
+`CONFIRMADA`, `RECHAZADA` y `CANCELADA`; también pueden aparecer
+`VENCIDA` o `REVISION_REQUERIDA`. El pago puede estar `PENDIENTE`, `APROBADO`,
+`RECHAZADO`, `CANCELADO`, `POR_VERIFICAR` o `INCONSISTENTE`.
+
+No se implementa un historial/listado de órdenes en esta tarea. La consulta es
+por identificador y solo devuelve órdenes propias.
 
 ## Pago con Webpay Plus (ambiente de prueba)
 
