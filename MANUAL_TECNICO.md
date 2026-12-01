@@ -5,6 +5,39 @@
 
 ---
 
+## Índice
+
+- [1. Visión general de la arquitectura](#1-visión-general-de-la-arquitectura)
+  - [Reglas de comunicación entre servicios](#reglas-de-comunicación-entre-servicios)
+- [2. Requisitos previos](#2-requisitos-previos)
+  - [2.1 Hardware recomendado (desarrollo y pruebas)](#21-hardware-recomendado-desarrollo-y-pruebas)
+  - [2.2 Sistema operativo](#22-sistema-operativo)
+  - [2.3 Software base necesario](#23-software-base-necesario)
+- [3. Librerías, dependencias y software utilizados](#3-librerías-dependencias-y-software-utilizados)
+  - [3.1 Frontend (`todo_balato_react/package.json`)](#31-frontend-todo_balato_reactpackagejson)
+  - [3.2 Servicio de Gestión (`todo_balato_services/gestion-service/requirements.txt`)](#32-servicio-de-gestión-todo_balato_servicesgestion-servicerequirementstxt)
+  - [3.3 Servicio de Comercio (`todo_balato_services/comercio-service/requirements.txt`)](#33-servicio-de-comercio-todo_balato_servicescomercio-servicerequirementstxt)
+  - [3.4 Servicio de Catálogo (`todo_balato_services/catalogo-service/requirements.txt`)](#34-servicio-de-catálogo-todo_balato_servicescatalogo-servicerequirementstxt)
+- [4. Detalle y explicación de cada módulo del sistema](#4-detalle-y-explicación-de-cada-módulo-del-sistema)
+  - [4.1 Servicio de Gestión (`gestion-service`)](#41-servicio-de-gestión-gestion-service)
+  - [4.2 Servicio de Comercio (`comercio-service`)](#42-servicio-de-comercio-comercio-service)
+  - [4.3 Servicio de Catálogo (`catalogo-service`)](#43-servicio-de-catálogo-catalogo-service)
+  - [4.4 Frontend Web (`todo_balato_react`)](#44-frontend-web-todo_balato_react)
+- [5. Configuración del entorno](#5-configuración-del-entorno)
+  - [5.1 Procedimiento para establecer credenciales y variables](#51-procedimiento-para-establecer-credenciales-y-variables)
+  - [5.2 Variables de entorno por componente](#52-variables-de-entorno-por-componente)
+- [6. Configuración de la base de datos](#6-configuración-de-la-base-de-datos)
+  - [6.1 PostgreSQL (`gestion_db` y `comercio_db`)](#61-postgresql-gestion_db-y-comercio_db)
+  - [6.2 MongoDB (`catalogo_db`)](#62-mongodb-catalogo_db)
+  - [6.3 Puesta en marcha completa en local](#63-puesta-en-marcha-completa-en-local)
+- [7. Manuales de usuario](#7-manuales-de-usuario)
+  - [7.1 Tienda Pública (Visitantes y Clientes)](#71-tienda-pública-visitantes-y-clientes)
+  - [7.2 Gestión de Cuenta de Cliente](#72-gestión-de-cuenta-de-cliente)
+  - [7.3 Carrito, Checkout y Pago con Webpay Plus](#73-carrito-checkout-y-pago-con-webpay-plus)
+  - [7.4 Panel Administrativo (`/admin`)](#74-panel-administrativo-admin)
+
+---
+
 ## 1. Visión general de la arquitectura
 
 El sistema está organizado bajo una arquitectura de microservicios desacoplados con bases de datos independientes:
