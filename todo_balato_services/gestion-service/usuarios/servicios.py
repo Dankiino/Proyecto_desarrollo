@@ -55,7 +55,7 @@ def enviar_enlace(usuario, proposito):
     horas = settings.TOKEN_VIGENCIA[proposito].total_seconds() / 3600
     cuerpo = (
         f"Hola {usuario.nombre},\n\n"
-        f"Usa este enlace para {accion}:\n{settings.FRONTEND_URL}/{ruta}?token={token}\n\n"
+        f"Usa este enlace para {accion}:\n{settings.FRONTEND_URL.rstrip('/')}/{ruta}?token={token}\n\n"
         f"Vence en {horas:g} h y sirve una sola vez. Si no lo solicitaste, ignora este correo."
     )
     try:
